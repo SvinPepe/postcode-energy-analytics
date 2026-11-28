@@ -23,6 +23,7 @@ services:
       DB_HOST: db
       DB_PASS: ${DB_PASSWORD:-energy-local}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-PostCode-demo1!}
+      ARCHIVE_DEMO_PASSWORD: ${ARCHIVE_DEMO_PASSWORD:-}
       STATE_DIR: /state
       FIXTURE_DIR: /opt/energy/data
       WEB_DIR: /opt/energy/web
@@ -44,6 +45,7 @@ services:
     environment:
       API_URL: http://app:8080/api/v1
       DEMO_PASSWORD: ${DEMO_PASSWORD:-PostCode-demo1!}
+      ARCHIVE_DEMO_PASSWORD: ${ARCHIVE_DEMO_PASSWORD:-}
     volumes:
       - ./contracts:/project/contracts:ro
     command: ["npm", "run", "check:contracts"]
