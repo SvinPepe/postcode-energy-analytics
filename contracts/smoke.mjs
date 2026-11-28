@@ -32,7 +32,7 @@ async function call(id, { as, branch, work, body, period, status = 200 } = {}) {
       ' ' +
       url.pathname +
       ' ' +
-      JSON.stringify(status === 200 && id === 'login' ? 'login' : data),
+      JSON.stringify(id === 'login' ? 'login' : data),
   )
   if (op.responses[status]?.content) response(id, data, status)
   return data
@@ -77,6 +77,42 @@ for (const [login, role] of Object.entries(roles)) {
         ? ['branch-a']
         : ['branch-a', 'branch-b'],
   )
+}
+const archivePassword = process.env.ARCHIVE_DEMO_PASSWORD
+if (process.argv.includes('--archive-disabled')) {
+  await call('login', {
+    body: { login: 'USR-ADMIN', password: 'disabled-account-check' },
+    status: 401,
+  })
+} else if (archivePassword) {
+  const archiveRoles = [
+    ['USR-BRANCH_EMPLOYEE-OPS-47-005', 'employee', 1],
+    ['USR-BRANCH_MANAGER-OPS-47-005', 'branch_manager', 1],
+    ['USR-REGIONAL_MANAGER-47', 'regional_manager', 12],
+    ['USR-OPERATIONS-47', 'operations', 12],
+    ['USR-ADMIN', 'admin', 36],
+  ]
+  for (const [login, role, count] of archiveRoles) {
+    const session = await call('login', {
+      body: { login, password: archivePassword },
+    })
+    tokens[login] = session.data.token
+    const me = await call('me', { as: login })
+    assert.equal(me.role, role)
+    const listed = await call('branches', { as: login })
+    assert.equal(listed.length, count)
+    assert.deepEqual(listed.map((branch) => branch.branch_id), me.branch_ids)
+    assert.ok(me.branch_ids.includes('OPS-47-005'))
+    if (role !== 'admin')
+      assert.ok(listed.every((branch) => branch.region_id === '47'))
+    await call('branch', { as: login, branch: 'branch-a', status: 403 })
+  }
+  await call('branch', {
+    as: 'USR-BRANCH_EMPLOYEE-OPS-47-005',
+    branch: 'OPS-47-004',
+    status: 403,
+  })
+  console.log('Пять архивных ролей и ограничения доступа прошли проверку.')
 }
 const b = { as: 'manager', branch: 'branch-b' },
   oct = { ...b, period: '2026-10' }

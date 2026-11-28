@@ -43,6 +43,8 @@ type Actor struct {
 	Login     string   `json:"login"`
 	Role      string   `json:"role"`
 	BranchIDs []string `json:"branch_ids"`
+
+	archiveScope bool
 }
 type Branch struct {
 	ID     string `json:"branch_id"`
@@ -77,13 +79,21 @@ type Store struct {
 func (s Store) Actor(ctx context.Context, id string) (Actor, error) {
 	a := Actor{UserID: id, BranchIDs: []string{}}
 	var branch, region sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT u.username,a.role,a.branch_id,a.region_id
- FROM actors a JOIN public.users u ON u.id=a.user_id WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`, id).Scan(&a.Login, &a.Role, &branch, &region)
+	err := s.DB.QueryRowContext(ctx, `SELECT u.username,a.role,a.branch_id,a.region_id,
+ EXISTS (SELECT 1 FROM archive_users x WHERE x.user_id=a.user_id)
+ FROM actors a JOIN public.users u ON u.id=a.user_id WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`,
+		id).Scan(&a.Login, &a.Role, &branch, &region, &a.archiveScope)
 	if err != nil {
 		return a, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT branch_id FROM branches
+	var rows *sql.Rows
+	if a.archiveScope {
+		rows, err = s.DB.QueryContext(ctx, `SELECT branch_id FROM actor_branch_access
+ WHERE user_id=$1 ORDER BY branch_id`, id)
+	} else {
+		rows, err = s.DB.QueryContext(ctx, `SELECT branch_id FROM branches
  WHERE $1='admin' OR ($2<>'' AND branch_id=$2) OR ($3<>'' AND region_id=$3) ORDER BY branch_id`, a.Role, branch.String, region.String)
+	}
 	if err != nil {
 		return a, err
 	}
@@ -261,7 +271,7 @@ const (
 )
 
 func (a Actor) Allows(action Action, branch string) bool {
-	if branch != "" && a.Role != "admin" && !slices.Contains(a.BranchIDs, branch) {
+	if branch != "" && (a.Role != "admin" || a.archiveScope) && !slices.Contains(a.BranchIDs, branch) {
 		return false
 	}
 	switch action {
