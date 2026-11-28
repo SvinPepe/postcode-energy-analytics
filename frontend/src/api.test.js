@@ -1,0 +1,64 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  api,
+  diffDecimal,
+  compareDecimal,
+  prevPeriod,
+  isExternalUrl,
+  resourceTitle,
+  periodQuery,
+} from './api.js'
+
+test('diffDecimal and compareDecimal avoid float drift', () => {
+  assert.equal(diffDecimal('1149.12', '1096.20'), '52.92')
+  assert.equal(diffDecimal('10', '12.5'), '-2.5')
+  assert.equal(diffDecimal('10.00', '10'), '0')
+  assert.equal(compareDecimal('1149.12', '1096.20'), 1)
+  assert.equal(compareDecimal('19.0', '19'), 0)
+  assert.equal(compareDecimal('19', '20'), -1)
+})
+
+test('prevPeriod handles year wrap and invalid input', () => {
+  assert.equal(prevPeriod('2026-10'), '2026-09')
+  assert.equal(prevPeriod('2026-01'), '2025-12')
+  assert.equal(prevPeriod('invalid'), '')
+})
+
+test('isExternalUrl, resourceTitle, and periodQuery', () => {
+  assert.equal(isExternalUrl('https://www.mos.ru/doc.pdf'), true)
+  assert.equal(isExternalUrl('synthetic'), false)
+  assert.equal(resourceTitle('water'), 'Питьевая вода')
+  assert.equal(resourceTitle('EL'), 'Электроэнергия')
+  assert.equal(periodQuery('2026-10'), '?resource_id=water&period=2026-10')
+})
+
+test('api handles 204, non-JSON error responses, and JSON responses', async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 204 })
+    assert.equal(await api('/branches/branch-a/photos/1', { method: 'DELETE' }), null)
+
+    globalThis.fetch = async () =>
+      new Response('Bad Gateway', {
+        status: 502,
+        headers: { 'Content-Type': 'text/plain' },
+      })
+    await assert.rejects(
+      () => api('/me'),
+      (err) => err.message === 'Ошибка запроса (502)',
+    )
+
+    globalThis.fetch = async () =>
+      new Response('<html>not json</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    await assert.rejects(
+      () => api('/me'),
+      (err) => err.message === 'Сервер вернул некорректный JSON',
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

@@ -1,0 +1,1038 @@
+openapi: 3.1.0
+info:
+  title: PostCode Energy
+  version: 1.0.0
+  description: Первый водный сценарий. Месяц по Москве, деньги в рублях. Суммы и объёмы передаются десятичными
+    строками. null сопровождается статусом полноты.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /login:
+    post:
+      operationId: login
+      summary: Войти под локальной учётной записью
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "422":
+          description: Неверная пара логин/пароль (FastSchema)
+      security: []
+  /me:
+    get:
+      operationId: me
+      summary: Пользователь и область доступа
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Actor"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches:
+    get:
+      operationId: branches
+      summary: Доступные отделения
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Branch"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}:
+    get:
+      operationId: branch
+      summary: Карточка доступного отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branch"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/photos:
+    get:
+      operationId: listPhotos
+      summary: Список фотографий отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Photo"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+    post:
+      operationId: uploadPhoto
+      summary: Загрузить фотографию отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+      responses:
+        "201":
+          description: Фотография загружена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "415":
+          $ref: "#/components/responses/Error415"
+  /branches/{branch}/photos/{photo}:
+    get:
+      operationId: getPhoto
+      summary: Скачать фотографию отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: photo
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Изображение
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            image/webp:
+              schema:
+                type: string
+                contentMediaType: image/webp
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+    delete:
+      operationId: deletePhoto
+      summary: Удалить фотографию отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: photo
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Фотография удалена
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/reading:
+    put:
+      operationId: recordReading
+      summary: Сохранить или исправить накопительный замер
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Reading"
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/readings/import:
+    post:
+      operationId: importReadings
+      summary: Атомарно импортировать CSV с заголовком branch_id,meter_id,reading_date,reading_value,unit
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+  /branches/{branch}/calculation:
+    get:
+      operationId: calculation
+      summary: Месячный расчёт с вкладом приборов
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Calculation"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/alerts:
+    get:
+      operationId: alerts
+      summary: Карточки выбранного отделения и месяца
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/works:
+    get:
+      operationId: works
+      summary: Журнал проверок отделения
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Work"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+    post:
+      operationId: requestWork
+      summary: Запросить одну проверку по сигналу
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestWork"
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Work"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+  /branches/{branch}/works/{work}:
+    get:
+      operationId: work
+      summary: Основание и актуальная ссылка
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: work
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Work"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+    patch:
+      operationId: assignWork
+      summary: Назначить исполнителя и срок
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: work
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Assignment"
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Work"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Error400:
+      description: Некорректные поля
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error401:
+      description: Требуется вход
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error403:
+      description: Недоступное действие или территория
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error404:
+      description: Запись не найдена
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error409:
+      description: Существующий замер имеет другое значение. Файл отклонён целиком.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error413:
+      description: Превышен допустимый размер тела запроса
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error415:
+      description: Неподдерживаемый формат файла
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Login:
+      type: object
+      additionalProperties: false
+      required:
+        - login
+        - password
+      properties:
+        login:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - token
+            - expires
+          properties:
+            token:
+              type: string
+              minLength: 1
+            expires:
+              type: string
+              format: date-time
+    Actor:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - login
+        - role
+        - branch_ids
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        login:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum:
+            - employee
+            - branch_manager
+            - regional_manager
+            - operations
+            - admin
+        branch_ids:
+          type: array
+          items:
+            type: string
+            minLength: 1
+    Branch:
+      type: object
+      additionalProperties: false
+      required:
+        - branch_id
+        - name
+        - region_id
+        - area_m2
+      properties:
+        branch_id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        region_id:
+          type: string
+          minLength: 1
+        area_m2:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+    Reading:
+      type: object
+      additionalProperties: false
+      required:
+        - meter_id
+        - reading_date
+        - value
+      properties:
+        meter_id:
+          type: string
+          minLength: 1
+        reading_date:
+          type: string
+          format: date
+        value:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,14})(\.[0-9]{1,6})?$
+    ImportResult:
+      type: object
+      additionalProperties: false
+      required:
+        - inserted
+        - unchanged
+        - updated
+      properties:
+        inserted:
+          type: integer
+          minimum: 0
+        unchanged:
+          type: integer
+          minimum: 0
+        updated:
+          type: integer
+          minimum: 0
+    Tariff:
+      type: object
+      additionalProperties: false
+      required:
+        - tariff_id
+        - rate_rub_per_unit
+        - valid_from
+        - valid_until
+        - source
+        - consumer_category
+        - includes_vat
+      properties:
+        tariff_id:
+          type: string
+          minLength: 1
+        rate_rub_per_unit:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+        valid_from:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        source:
+          type: string
+          minLength: 1
+        consumer_category:
+          type: string
+          minLength: 1
+        includes_vat:
+          type: boolean
+    Coverage:
+      type: string
+      enum:
+        - complete
+        - missing_reading
+        - negative_delta
+    CostStatus:
+      type: string
+      enum:
+        - complete
+        - missing_tariff
+        - tariff_boundary
+        - incomplete_quantity
+    Signal:
+      type: object
+      additionalProperties: false
+      required:
+        - basis
+        - expected_quantity
+        - excess_quantity
+        - excess_cost_rub
+      properties:
+        basis:
+          type: string
+          enum:
+            - own_history
+            - similar_branches
+        expected_quantity:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+        excess_quantity:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+        excess_cost_rub:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+            - type: "null"
+    Effect:
+      type: object
+      additionalProperties: false
+      required:
+        - rub_per_month
+        - assumption
+      properties:
+        rub_per_month:
+          type: string
+          pattern: ^[0-9]+\.[0-9]{2}$
+        assumption:
+          type: string
+          minLength: 1
+    Key:
+      type: object
+      additionalProperties: false
+      required:
+        - branch_id
+        - resource_id
+        - period
+      properties:
+        branch_id:
+          type: string
+          minLength: 1
+        resource_id:
+          type: string
+          minLength: 1
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+    Contribution:
+      type: object
+      additionalProperties: false
+      required:
+        - meter_id
+        - readings
+        - tariffs
+        - quantity
+        - cost_rub
+        - coverage
+        - cost_status
+      properties:
+        meter_id:
+          type: string
+          minLength: 1
+        readings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reading"
+        tariffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tariff"
+        quantity:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+(\.[0-9]+)?$
+            - type: "null"
+        cost_rub:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+            - type: "null"
+        coverage:
+          $ref: "#/components/schemas/Coverage"
+        cost_status:
+          $ref: "#/components/schemas/CostStatus"
+    Calculation:
+      type: object
+      additionalProperties: false
+      required:
+        - branch_id
+        - resource_id
+        - period
+        - calculation_id
+        - unit
+        - quantity
+        - cost_rub
+        - coverage
+        - cost_status
+        - meters
+      properties:
+        branch_id:
+          type: string
+          minLength: 1
+        resource_id:
+          type: string
+          minLength: 1
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        calculation_id:
+          type: string
+          minLength: 1
+        unit:
+          type: string
+          minLength: 1
+        quantity:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+(\.[0-9]+)?$
+            - type: "null"
+        cost_rub:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+            - type: "null"
+        coverage:
+          $ref: "#/components/schemas/Coverage"
+        cost_status:
+          $ref: "#/components/schemas/CostStatus"
+        meters:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contribution"
+    Alert:
+      type: object
+      additionalProperties: false
+      required:
+        - branch_id
+        - resource_id
+        - period
+        - alert_id
+        - calculation_id
+        - actual_quantity
+        - unit
+        - signals
+        - queue
+        - priority_rub
+        - money_status
+        - recommendation
+        - possible_effect
+      properties:
+        branch_id:
+          type: string
+          minLength: 1
+        resource_id:
+          type: string
+          minLength: 1
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        alert_id:
+          type: string
+          minLength: 1
+        calculation_id:
+          type: string
+          minLength: 1
+        actual_quantity:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+(\.[0-9]+)?$
+            - type: "null"
+        unit:
+          type: string
+          minLength: 1
+        signals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Signal"
+        queue:
+          type: string
+          enum:
+            - check_consumption
+            - clarify_data
+        priority_rub:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+            - type: "null"
+        money_status:
+          type: string
+          enum:
+            - complete
+            - missing_tariff
+            - tariff_boundary
+            - incomplete_quantity
+            - no_comparable_rate
+        recommendation:
+          type: string
+          minLength: 1
+        possible_effect:
+          anyOf:
+            - $ref: "#/components/schemas/Effect"
+            - type: "null"
+    Work:
+      type: object
+      additionalProperties: false
+      required:
+        - work_id
+        - branch_id
+        - alert_id
+        - original_basis
+        - current_calculation_ref
+        - status
+        - assignee
+        - due_date
+      properties:
+        work_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          minLength: 1
+        alert_id:
+          type: string
+          minLength: 1
+        original_basis:
+          $ref: "#/components/schemas/Alert"
+        current_calculation_ref:
+          $ref: "#/components/schemas/Key"
+        status:
+          type: string
+          enum:
+            - requested
+            - assigned
+        assignee:
+          anyOf:
+            - type: string
+              minLength: 1
+            - type: "null"
+        due_date:
+          anyOf:
+            - type: string
+              format: date
+            - type: "null"
+    RequestWork:
+      type: object
+      additionalProperties: false
+      required:
+        - alert_id
+        - resource_id
+        - period
+      properties:
+        alert_id:
+          type: string
+          minLength: 1
+        resource_id:
+          type: string
+          minLength: 1
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+    Assignment:
+      type: object
+      additionalProperties: false
+      required:
+        - assignee
+        - due_date
+      properties:
+        assignee:
+          type: string
+          minLength: 1
+        due_date:
+          type: string
+          format: date
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+    Photo:
+      type: object
+      additionalProperties: false
+      required:
+        - photo_id
+        - branch_id
+        - filename
+        - content_type
+        - size_bytes
+        - created_at
+      properties:
+        photo_id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          minLength: 1
+        filename:
+          type: string
+          minLength: 1
+        content_type:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+            - image/webp
+        size_bytes:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time

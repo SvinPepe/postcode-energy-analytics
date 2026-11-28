@@ -1,0 +1,22 @@
+{
+  "branch_id": "branch-b",
+  "resource_id": "water",
+  "period": "2026-10",
+  "previous_period": "2026-09",
+  "history": [
+    "19",
+    "21"
+  ],
+  "previous_peers": [
+    "18",
+    "19",
+    "20"
+  ],
+  "current_peers": [
+    "22",
+    "23",
+    "24"
+  ],
+  "assumed_reducible_quantity": "5",
+  "assumption": "Проверка подтвердит устранимый расход 5 м³ ежемесячно при неизменном тарифе."
+}

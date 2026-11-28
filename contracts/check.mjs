@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { example, request, response } from './validation.mjs'
+
+const [aSep, aOct, bSep, bOct] = await example('water-calculations')
+for (const row of [
+  aSep,
+  aOct,
+  bSep,
+  bOct,
+  ...(await example('incomplete-calculations')),
+])
+  response('calculation', row)
+const cents = (value) => Math.round(Number(value) * 100)
+assert.equal(cents(aOct.cost_rub) - cents(aSep.cost_rub), 5292)
+assert.equal(bOct.quantity, '28')
+const [alert] = response('alerts', await example('alerts'))
+assert.equal(alert.calculation_id, bOct.calculation_id)
+assert.deepEqual(
+  alert.signals.map((s) => s.expected_quantity),
+  ['20', '23'],
+)
+assert.equal(
+  cents(alert.priority_rub),
+  Math.min(...alert.signals.map((s) => cents(s.excess_cost_rub))),
+)
+const work = response('requestWork', await example('work-requested'))
+assert.deepEqual(work.original_basis, alert)
+assert.equal(work.assignee, null)
+assert.equal(work.due_date, null)
+assert.equal(
+  request('requestWork', await example('work-request')).alert_id,
+  alert.alert_id,
+)
+request('assignWork', await example('assignment'))
+request('recordReading', await example('reading'))
+response('listPhotos', await example('photos'))
+console.log(
+  'OpenAPI и примеры А/Б, неполного расчёта, замера и заявки прошли проверку.',
+)

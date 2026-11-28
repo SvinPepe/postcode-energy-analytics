@@ -1,0 +1,92 @@
+[
+  {
+    "branch_id": "branch-b",
+    "resource_id": "water",
+    "period": "2026-10",
+    "calculation_id": "example-b-missing",
+    "unit": "м³",
+    "quantity": null,
+    "cost_rub": null,
+    "coverage": "missing_reading",
+    "cost_status": "incomplete_quantity",
+    "meters": [
+      {
+        "meter_id": "water-b-01",
+        "readings": [
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-09-30",
+            "value": "1240"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "msk-water-oct",
+            "rate_rub_per_unit": "60.48",
+            "valid_from": "2026-10-01",
+            "valid_until": "2027-01-01",
+            "source": "https://www.mos.ru/upload/documents/docs/4677/Prikazot16122025_DPR-TR-334_25-ghvb2.pdf",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": null,
+        "cost_rub": null,
+        "coverage": "missing_reading",
+        "cost_status": "incomplete_quantity"
+      }
+    ]
+  },
+  {
+    "branch_id": "branch-b",
+    "resource_id": "water",
+    "period": "2026-10",
+    "calculation_id": "example-boundary",
+    "unit": "м³",
+    "quantity": "28",
+    "cost_rub": null,
+    "coverage": "complete",
+    "cost_status": "tariff_boundary",
+    "meters": [
+      {
+        "meter_id": "water-b-01",
+        "readings": [
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-09-30",
+            "value": "1240"
+          },
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-10-31",
+            "value": "1268"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "test-rate-1",
+            "rate_rub_per_unit": "60.48",
+            "valid_from": "2026-10-01",
+            "valid_until": "2026-10-16",
+            "source": "synthetic",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          },
+          {
+            "tariff_id": "test-rate-2",
+            "rate_rub_per_unit": "70.00",
+            "valid_from": "2026-10-16",
+            "valid_until": "2027-01-01",
+            "source": "synthetic",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": "28",
+        "cost_rub": null,
+        "coverage": "complete",
+        "cost_status": "tariff_boundary"
+      }
+    ]
+  }
+]
