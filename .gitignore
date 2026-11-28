@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.local/
+*.exe
+*.log
+.env
+.DS_Store
+Thumbs.db
+/backend/data/
+/backend/energy
+/backend/server

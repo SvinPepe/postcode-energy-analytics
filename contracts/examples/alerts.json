@@ -1,0 +1,33 @@
+[
+  {
+    "branch_id": "branch-b",
+    "resource_id": "water",
+    "period": "2026-10",
+    "alert_id": "branch-b.water.2026-10",
+    "calculation_id": "example-b-oct",
+    "actual_quantity": "28",
+    "unit": "м³",
+    "signals": [
+      {
+        "basis": "own_history",
+        "expected_quantity": "20",
+        "excess_quantity": "8",
+        "excess_cost_rub": "483.84"
+      },
+      {
+        "basis": "similar_branches",
+        "expected_quantity": "23",
+        "excess_quantity": "5",
+        "excess_cost_rub": "302.40"
+      }
+    ],
+    "queue": "check_consumption",
+    "priority_rub": "302.40",
+    "money_status": "complete",
+    "recommendation": "Сверить показания и проверить возможный постоянный расход воды.",
+    "possible_effect": {
+      "rub_per_month": "302.40",
+      "assumption": "Проверка подтвердит устранимый расход 5 м³ ежемесячно при неизменном тарифе."
+    }
+  }
+]
