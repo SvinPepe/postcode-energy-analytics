@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bufio"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/fastschema/fastschema/db"
 	fast "github.com/fastschema/fastschema/fs"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/shopspring/decimal"
 )
 
@@ -150,10 +152,11 @@ func (s archiveImport) importUsers(password string) error {
 			return fmt.Errorf("unknown role %q", row.values["role"])
 		}
 		region, branch := row.values["region_id"], row.values["branch_id"]
-		if _, ok := s.regions[region]; region != "" && !ok {
+		optionalRegion, optionalBranch := optional(region), optional(branch)
+		if _, ok := s.regions[region]; optionalRegion != nil && !ok {
 			return fmt.Errorf("unknown region %q", region)
 		}
-		if _, ok := s.branches[branch]; branch != "" && !ok {
+		if _, ok := s.branches[branch]; optionalBranch != nil && !ok {
 			return fmt.Errorf("unknown branch %q", branch)
 		}
 		if _, ok := existing[id]; ok {
@@ -170,10 +173,10 @@ func (s archiveImport) importUsers(password string) error {
 		}
 		user, err := db.Builder[*fast.User](s.tx).Create(s.ctx, account)
 		if err != nil {
-			return fmt.Errorf("create FastSchema user %q: %w", id, err)
+			return archiveUserCreateError(id, err)
 		}
 		userID := user.ID.String()
-		if err := s.insert("actors", "user_id role branch_id region_id", 1, userID, role, optional(branch), optional(region)); err != nil {
+		if err := s.insert("actors", "user_id role branch_id region_id", 1, userID, role, optionalBranch, optionalRegion); err != nil {
 			return err
 		}
 		if err := s.insert("archive_users", "external_id user_id display_name", 1, id, userID, row.values["display_name"]); err != nil {
@@ -182,6 +185,25 @@ func (s archiveImport) importUsers(password string) error {
 		s.users[id] = userID
 		return nil
 	})
+}
+
+func archiveUserCreateError(id string, err error) error {
+	var postgresError *pgconn.PgError
+	if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+		var field string
+		switch postgresError.ConstraintName {
+		case "idx_user_username":
+			field = "username"
+		case "idx_user_email":
+			field = "email"
+		case "idx_user_provider_provider_id":
+			field = "provider/provider_id"
+		}
+		if field != "" {
+			return fmt.Errorf("archive user %q conflicts with an existing FastSchema account on %s", id, field)
+		}
+	}
+	return fmt.Errorf("create FastSchema user %q: %w", id, err)
 }
 
 func (s archiveImport) importAccess() error {
@@ -307,7 +329,7 @@ func archiveFlag(value string) (bool, error) {
 }
 
 func optional(text string) any {
-	if text == "" {
+	if strings.TrimSpace(text) == "" {
 		return nil
 	}
 	return text
@@ -360,7 +382,12 @@ func (s archiveImport) read(file, columns, nullable string, keyCount int, visit 
 	}
 	defer f.Close()
 
-	reader := csv.NewReader(f)
+	input := bufio.NewReader(f)
+	const bom = "\uFEFF"
+	if prefix, _ := input.Peek(len(bom)); string(prefix) == bom {
+		_, _ = input.Discard(len(bom))
+	}
+	reader := csv.NewReader(input)
 	header, err := reader.Read()
 	if err != nil {
 		return fmt.Errorf("%s:1: %w", file, err)

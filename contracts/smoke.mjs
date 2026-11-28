@@ -78,6 +78,7 @@ for (const [login, role] of Object.entries(roles)) {
         : ['branch-a', 'branch-b'],
   )
 }
+await call('branch', { as: 'admin', branch: 'missing-branch', status: 404 })
 const archivePassword = process.env.ARCHIVE_DEMO_PASSWORD
 if (process.argv.includes('--archive-disabled')) {
   await call('login', {
@@ -112,6 +113,7 @@ if (process.argv.includes('--archive-disabled')) {
     branch: 'OPS-47-004',
     status: 403,
   })
+  await call('branch', { as: 'USR-ADMIN', branch: 'missing-branch', status: 403 })
   console.log('Пять архивных ролей и ограничения доступа прошли проверку.')
 }
 const b = { as: 'manager', branch: 'branch-b' },
