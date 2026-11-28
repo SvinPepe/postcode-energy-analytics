@@ -1,0 +1,174 @@
+[
+  {
+    "branch_id": "branch-a",
+    "resource_id": "water",
+    "period": "2026-09",
+    "calculation_id": "example-a-sep",
+    "unit": "м³",
+    "quantity": "20",
+    "cost_rub": "1096.20",
+    "coverage": "complete",
+    "cost_status": "complete",
+    "meters": [
+      {
+        "meter_id": "water-a-01",
+        "readings": [
+          {
+            "meter_id": "water-a-01",
+            "reading_date": "2026-08-31",
+            "value": "1000"
+          },
+          {
+            "meter_id": "water-a-01",
+            "reading_date": "2026-09-30",
+            "value": "1020"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "msk-water-sep",
+            "rate_rub_per_unit": "54.81",
+            "valid_from": "2026-01-01",
+            "valid_until": "2026-10-01",
+            "source": "https://www.mos.ru/upload/documents/docs/4677/Prikazot16122025_DPR-TR-334_25-ghvb2.pdf",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": "20",
+        "cost_rub": "1096.20",
+        "coverage": "complete",
+        "cost_status": "complete"
+      }
+    ]
+  },
+  {
+    "branch_id": "branch-a",
+    "resource_id": "water",
+    "period": "2026-10",
+    "calculation_id": "example-a-oct",
+    "unit": "м³",
+    "quantity": "19",
+    "cost_rub": "1149.12",
+    "coverage": "complete",
+    "cost_status": "complete",
+    "meters": [
+      {
+        "meter_id": "water-a-01",
+        "readings": [
+          {
+            "meter_id": "water-a-01",
+            "reading_date": "2026-09-30",
+            "value": "1020"
+          },
+          {
+            "meter_id": "water-a-01",
+            "reading_date": "2026-10-31",
+            "value": "1039"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "msk-water-oct",
+            "rate_rub_per_unit": "60.48",
+            "valid_from": "2026-10-01",
+            "valid_until": "2027-01-01",
+            "source": "https://www.mos.ru/upload/documents/docs/4677/Prikazot16122025_DPR-TR-334_25-ghvb2.pdf",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": "19",
+        "cost_rub": "1149.12",
+        "coverage": "complete",
+        "cost_status": "complete"
+      }
+    ]
+  },
+  {
+    "branch_id": "branch-b",
+    "resource_id": "water",
+    "period": "2026-09",
+    "calculation_id": "example-b-sep",
+    "unit": "м³",
+    "quantity": "20",
+    "cost_rub": "1096.20",
+    "coverage": "complete",
+    "cost_status": "complete",
+    "meters": [
+      {
+        "meter_id": "water-b-01",
+        "readings": [
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-08-31",
+            "value": "1220"
+          },
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-09-30",
+            "value": "1240"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "msk-water-sep",
+            "rate_rub_per_unit": "54.81",
+            "valid_from": "2026-01-01",
+            "valid_until": "2026-10-01",
+            "source": "https://www.mos.ru/upload/documents/docs/4677/Prikazot16122025_DPR-TR-334_25-ghvb2.pdf",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": "20",
+        "cost_rub": "1096.20",
+        "coverage": "complete",
+        "cost_status": "complete"
+      }
+    ]
+  },
+  {
+    "branch_id": "branch-b",
+    "resource_id": "water",
+    "period": "2026-10",
+    "calculation_id": "example-b-oct",
+    "unit": "м³",
+    "quantity": "28",
+    "cost_rub": "1693.44",
+    "coverage": "complete",
+    "cost_status": "complete",
+    "meters": [
+      {
+        "meter_id": "water-b-01",
+        "readings": [
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-09-30",
+            "value": "1240"
+          },
+          {
+            "meter_id": "water-b-01",
+            "reading_date": "2026-10-31",
+            "value": "1268"
+          }
+        ],
+        "tariffs": [
+          {
+            "tariff_id": "msk-water-oct",
+            "rate_rub_per_unit": "60.48",
+            "valid_from": "2026-10-01",
+            "valid_until": "2027-01-01",
+            "source": "https://www.mos.ru/upload/documents/docs/4677/Prikazot16122025_DPR-TR-334_25-ghvb2.pdf",
+            "consumer_category": "Прочие потребители",
+            "includes_vat": false
+          }
+        ],
+        "quantity": "28",
+        "cost_rub": "1693.44",
+        "coverage": "complete",
+        "cost_status": "complete"
+      }
+    ]
+  }
+]

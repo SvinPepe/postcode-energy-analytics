@@ -1,93 +1,85 @@
-# template-86f4d13f
+# Энергоучёт почтовых отделений
 
-Template for task: Репозиторий для хранения кода проекта
+Стартовый монорепозиторий кейса № 3 PostCode Challenge. Региональный менеджер сравнивает два демонстрационных отделения, видит причину изменения платы за воду и запрашивает проверку. Эксплуатация получает основание запроса и назначает исполнителя. Показания, фотографии отделений, доступ и заявки сохраняются в PostgreSQL и постоянных томах.
 
-## Getting started
+## Запуск
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Из корня чистой копии с Docker Engine и Compose v2 выполните
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://git.codenrock.com/codenrock/khakaton-postcode-challenge-ot-pochtatekha2/template-86f4d13f.git
-git branch -M main
-git push -uf origin main
+```sh
+docker compose up --build
 ```
 
-## Integrate with your tools
+Откройте [локальный кабинет](http://localhost:8080). Готовность сервера и соединения с БД можно проверить через [health](http://localhost:8080/health). Для фонового запуска добавьте `-d --wait`. Первая сборка загружает зависимости Go и Vue. Изменить порт можно переменной `PORT`.
 
-- [ ] [Set up project integrations](https://git.codenrock.com/codenrock/khakaton-postcode-challenge-ot-pochtatekha2/template-86f4d13f/-/settings/integrations)
+Пароль пяти локальных пользователей — `PostCode-demo1!`. Чтобы задать свой, установите `DEMO_PASSWORD` до первого запуска с новой БД. Порт по умолчанию привязан к loopback.
 
-## Collaborate with your team
+| Логин | Роль и территория | Что попробовать |
+|---|---|---|
+| `manager` | Региональный менеджер, Москва | Выбрать Б в аналитике и запросить проверку |
+| `employee` | Сотрудник Б | Ввести или исправить показание, импортировать CSV, загрузить фото Б |
+| `head` | Руководитель А | Посмотреть расчёт А, работы и фото своего объекта |
+| `operations` | Эксплуатация, Москва | Назначить исполнителя и срок по запросу менеджера |
+| `admin` | Администратор, все объекты | Открыть А, Б и 36 отделений из архива, сверить область доступа |
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+## Общий пример
 
-## Test and Deploy
+1. Войдите как `manager`. В разделе «Аналитика» у А расход снизился с 20 до 19 м³, а плата выросла на 52,92 ₽ из-за тарифа.
+2. Выберите Б. При 28 м³ ориентиры 20 и 23 м³ дают одну карточку с приоритетом 302,40 ₽. Нажмите «Запросить проверку». Повторный запрос открывает ту же работу.
+3. Войдите как `operations` и назначьте исполнителя и срок в разделе «Эксплуатация».
+4. Как `employee` исправьте октябрьское показание Б с 1268 до 1260. Откройте работу. При запросе было 28 м³, текущий расход составил 20 м³. Верните 1268, чтобы восстановить числовой пример.
 
-Use the built-in continuous integration in GitLab.
+`docker compose down` останавливает сервис. База, состояние FastSchema и каталог фотографий размещены на именованных томах. Повторная загрузка стартового набора сохраняет исправления, фото и заявки.
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+## Где начинать работу и задачи команды
 
-***
+Сводная доска задач и график до сдачи собраны в [плане интеграции и задач](docs/tasks/README.md).
 
-# Editing this README
+| Владелец | Модуль Go и раздел Vue | Ветка и зона старта |
+|---|---|---|
+| [№ 1 · Реестр и доступ](docs/tasks/01-registry.md) | `registry` | `feat/01-registry` · Актор, область доступа, карточка и фото отделения |
+| [№ 2 · Учёт](docs/tasks/02-metering.md) | `metering` | `feat/02-metering` · Месячный расчёт с вкладом приборов, тарифы, импорт |
+| [№ 3 · Аналитика и LLM](docs/tasks/03-analytics.md) | `analytics` | `feat/03-analytics` · Карточка, ориентиры и рекомендации LLM |
+| [№ 4 · Эксплуатация](docs/tasks/04-operations.md) | `operations` | `feat/04-operations` · Заявка со снимком основания, назначение, календарь |
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Сервер собирается в `backend/cmd/server`. Владелец меняет свой пакет в `backend/internal` и свой экран в `frontend/src/features`. Вход использует локальный провайдер FastSchema и JWT. Общая проверка в API загружает права из БД для каждого запроса. Список строится по тем же доступным идентификаторам, которые проверяются на маршрутах одного отделения. Предметные таблицы находятся в схеме `energy`. Ключ подписи FastSchema хранится в его томе.
 
-## Suggestions for a good README
+UI обращается к версионированному REST API. Точка входа и API используют интерфейсы модулей (`registry.Repository`, `metering.Service`, `analytics.Reader`, `operations.Manager`). При изменении стыка обновите спецификацию, JSON-пример и проверку в одном merge request и согласуйте изменение с потребителем. [OpenAPI](contracts/openapi.yaml) · [Примеры](contracts/examples) · [Продуктовый контекст](PROJECT_CONTEXT.md)
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Командная работа в GitLab
 
-## Name
-Choose a self-explaining name for your project.
+- В `main` вливаемся только через Merge Request (используйте шаблон `.gitlab/merge_request_templates/Default.md`).
+- Проверки выполняем локально по регламенту хакатона. Порядок ручного развёртывания на командной VM см. в [AGENTS.md](AGENTS.md).
+- Каждый участник работает в ветке своего модуля (`feat/01-registry`, `feat/02-metering`, `feat/03-analytics`, `feat/04-operations`).
+- Задачи синхронизируются между `docs/tasks/` и GitLab Issues. Для создания/обновления Issues из репозитория предусмотрен скрипт `node scripts/seed-gitlab-issues.mjs` (см. `--dry-run` и `GITLAB_TOKEN`).
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## Проверки
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Из корня репозитория можно выполнить весь набор через Docker. Зависимости Node и Go находятся в тестовых образах.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```sh
+docker compose --profile checks run --rm --build contracts
+docker compose --profile checks run --rm contracts npm run test:unit
+docker compose --profile checks run --rm contracts npm run test:api
+docker compose --profile checks run --rm --build metering-check
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+Первая команда проверяет OpenAPI-спецификацию и JSON-примеры автономно. Вторая запускает unit-тесты JS-утилит фронтенда. Третья обращается к запущенному приложению и сверяет пять ролей, запрет доступа и исходные цифры А/Б. Четвёртая запускает Go-тесты границ тарифов, пропусков, нулей, `go-sqlmock` и изолированный импорт электрического replay Тосно во временные таблицы PostgreSQL. [Происхождение и границы данных](data/README.md)
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Для полного сквозного теста создания, повтора, назначения, прав на фото и исправления используйте отдельный Compose-проект с чистой БД и свободным портом. Команды ниже предполагают, что основной стенд на 8080 остановлен. Если он нужен параллельно, задайте `PORT=18080`.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+```sh
+docker compose -p energy-acceptance up --build -d --wait
+docker compose -p energy-acceptance --profile checks run --build --rm contracts npm run test:api -- --workflow
+docker compose -p energy-acceptance down -v
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+Последняя команда удаляет тома только указанного проверочного проекта. При локальной работе без Docker:
+- в `backend/`: `go vet ./... && go test -v ./...`
+- в `frontend/`: `npm ci`, затем `npm run dev` (проксирует API на 8080), `npm run check:contracts` и `npm run test:unit`.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## Готовность модулей
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Базис включает рабочий вход для 5 ролей, реестр с загрузкой/просмотром/удалением фотографий отделений в томе `photos`, ввод/импорт показаний, расчёт с фильтрацией тарифов по категории и НДС, демо-аналитику для Б, запрос и назначение заявок со снимком основания, Go-интерфейсы модулей и unit-тесты по всем 5 пакетам (`registry`, `metering`, `analytics`, `operations`, `api`).
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Дальнейшие задачи каждого владельца (полный датасет 36 ОПС из `postcode_energy_synthetic.zip`, остальные ресурсы, живые расчёты аналогов в БД, LLM-ассистент, экспорт, календарь работ и финальная сдача) расписаны в [доске задач](docs/tasks/README.md).

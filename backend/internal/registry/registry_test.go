@@ -1,0 +1,188 @@
+package registry
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestActorAllows(t *testing.T) {
+	cases := []struct {
+		name   string
+		actor  Actor
+		action Action
+		branch string
+		want   bool
+	}{
+		{"employee read own", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, Read, "branch-b", true},
+		{"employee read foreign", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, Read, "branch-a", false},
+		{"employee record own", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, Record, "branch-b", true},
+		{"employee photo own", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, PhotoWrite, "branch-b", true},
+		{"employee request forbidden", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, Request, "branch-b", false},
+		{"head photo own", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, PhotoWrite, "branch-a", true},
+		{"head record forbidden", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Record, "branch-a", false},
+		{"manager request allowed", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}}, Request, "branch-b", true},
+		{"manager photo forbidden", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}}, PhotoWrite, "branch-b", false},
+		{"operations assign allowed", Actor{Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}}, Assign, "branch-b", true},
+		{"operations photo forbidden", Actor{Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}}, PhotoWrite, "branch-b", false},
+		{"admin read unknown passes Allows", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, Read, "missing", true},
+		{"admin photo allowed", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, PhotoWrite, "branch-a", true},
+		{"admin record forbidden", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, Record, "branch-a", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.actor.Allows(c.action, c.branch); got != c.want {
+				t.Fatalf("Allows(%q, %q) = %v, want %v", c.action, c.branch, got, c.want)
+			}
+		})
+	}
+}
+
+func TestStoreActorAndBranches(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Store{DB: db}
+	ctx := context.Background()
+
+	mock.ExpectQuery("SELECT u.username,a.role,a.branch_id,a.region_id").
+		WithArgs("user-1").
+		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id"}).
+			AddRow("manager", "regional_manager", nil, "77"))
+	mock.ExpectQuery("SELECT branch_id FROM branches").
+		WithArgs("regional_manager", "", "77").
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id"}).AddRow("branch-a").AddRow("branch-b"))
+
+	actor, err := s.Actor(ctx, "user-1")
+	if err != nil {
+		t.Fatalf("Actor error: %v", err)
+	}
+	if actor.Login != "manager" || len(actor.BranchIDs) != 2 {
+		t.Fatalf("unexpected actor: %+v", actor)
+	}
+
+	empty, err := s.Branches(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty Branches = %+v, %v", empty, err)
+	}
+
+	mock.ExpectQuery("SELECT branch_id,name,region_id,area_m2::text FROM branches WHERE branch_id IN").
+		WithArgs("branch-a", "branch-b").
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2"}).
+			AddRow("branch-a", "Отделение А", "77", "120").
+			AddRow("branch-b", "Отделение Б", "77", "150"))
+
+	branches, err := s.Branches(ctx, []string{"branch-a", "branch-b"})
+	if err != nil || len(branches) != 2 || branches[1].Area != "150" {
+		t.Fatalf("Branches = %+v, %v", branches, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStorePhotos(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	dir := t.TempDir()
+	s := Store{DB: db, PhotoDir: dir}
+	ctx := context.Background()
+
+	if _, err := s.SavePhoto(ctx, "branch-a", "empty.png", nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid, got %v", err)
+	}
+	if _, err := s.SavePhoto(ctx, "branch-a", "big.png", make([]byte, MaxPhotoBytes+1)); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("expected ErrTooLarge, got %v", err)
+	}
+	if _, err := s.SavePhoto(ctx, "branch-a", "note.txt", []byte("not an image at all")); !errors.Is(err, ErrUnsupportedMedia) {
+		t.Fatalf("expected ErrUnsupportedMedia, got %v", err)
+	}
+
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	mock.ExpectQuery("INSERT INTO branch_photos").
+		WithArgs(sqlmock.AnyArg(), "branch-a", sqlmock.AnyArg(), "facade.png", "image/png", int64(len(png))).
+		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(now))
+
+	photo, err := s.SavePhoto(ctx, "branch-a", "../../evil/facade.png", png)
+	if err != nil {
+		t.Fatalf("SavePhoto error: %v", err)
+	}
+	if photo.Filename != "facade.png" || photo.ContentType != "image/png" {
+		t.Fatalf("unexpected photo metadata: %+v", photo)
+	}
+	storedPath := filepath.Join(dir, photo.ID+".png")
+	if _, err := os.Stat(storedPath); err != nil {
+		t.Fatalf("expected stored file %s: %v", storedPath, err)
+	}
+
+	mock.ExpectQuery("SELECT photo_id::text,branch_id,filename,content_type,size_bytes,created_at").
+		WithArgs("branch-a").
+		WillReturnRows(sqlmock.NewRows([]string{"photo_id", "branch_id", "filename", "content_type", "size_bytes", "created_at"}).
+			AddRow(photo.ID, "branch-a", "facade.png", "image/png", int64(len(png)), now))
+	listed, err := s.ListPhotos(ctx, "branch-a")
+	if err != nil || len(listed) != 1 || listed[0].ID != photo.ID {
+		t.Fatalf("ListPhotos = %+v, %v", listed, err)
+	}
+
+	if _, _, err := s.GetPhoto(ctx, "branch-a", "bad-uuid"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on bad uuid, got %v", err)
+	}
+	mock.ExpectQuery("SELECT photo_id::text,branch_id,storage_key,filename,content_type,size_bytes,created_at").
+		WithArgs("branch-a", "00000000-0000-4000-8000-000000000099").
+		WillReturnError(sql.ErrNoRows)
+	if _, _, err := s.GetPhoto(ctx, "branch-a", "00000000-0000-4000-8000-000000000099"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows for missing photo, got %v", err)
+	}
+	mock.ExpectQuery("SELECT photo_id::text,branch_id,storage_key,filename,content_type,size_bytes,created_at").
+		WithArgs("branch-a", photo.ID).
+		WillReturnRows(sqlmock.NewRows([]string{"photo_id", "branch_id", "storage_key", "filename", "content_type", "size_bytes", "created_at"}).
+			AddRow(photo.ID, "branch-a", photo.ID+".png", "facade.png", "image/png", int64(len(png)), now))
+	gotMeta, gotBytes, err := s.GetPhoto(ctx, "branch-a", photo.ID)
+	if err != nil || gotMeta.ID != photo.ID || string(gotBytes) != string(png) {
+		t.Fatalf("GetPhoto mismatch: %+v, len=%d, err=%v", gotMeta, len(gotBytes), err)
+	}
+
+	mock.ExpectQuery("DELETE FROM branch_photos").
+		WithArgs("branch-a", photo.ID).
+		WillReturnRows(sqlmock.NewRows([]string{"storage_key"}).AddRow(photo.ID + ".png"))
+	if err := s.DeletePhoto(ctx, "branch-a", photo.ID); err != nil {
+		t.Fatalf("DeletePhoto error: %v", err)
+	}
+	if _, err := os.Stat(storedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected file removed, got %v", err)
+	}
+
+	// Verify DB rollback removes orphaned file.
+	mock.ExpectQuery("INSERT INTO branch_photos").
+		WillReturnError(errors.New("db fail"))
+	if _, err := s.SavePhoto(ctx, "branch-a", "fail.png", png); err == nil {
+		t.Fatal("expected error when DB insert fails")
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".png") {
+			t.Fatalf("orphaned file left behind: %s", e.Name())
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

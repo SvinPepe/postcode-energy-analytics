@@ -1,0 +1,293 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f6f2;
+  color: #18352f;
+  font:
+    16px/1.5 Inter,
+    'Segoe UI',
+    sans-serif;
+}
+header {
+  background: #103c35;
+  color: #fff;
+}
+.bar {
+  max-width: 1120px;
+  margin: auto;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  letter-spacing: -0.04em;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  background: #b7ed87;
+  color: #123d34;
+  border-radius: 9px;
+  width: 32px;
+  height: 34px;
+  font-size: 28px;
+}
+.identity {
+  font-size: 14px;
+}
+.link {
+  border: 0;
+  background: none;
+  color: #247459;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.identity .link {
+  color: #c5f7ab;
+  margin-left: 15px;
+}
+nav {
+  background: white;
+  border-bottom: 1px solid #dae1d9;
+}
+.tabs {
+  justify-content: flex-start;
+  gap: 24px;
+  min-height: 56px;
+}
+.tabs button {
+  font: inherit;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  padding: 15px 0;
+  color: #52665e;
+  cursor: pointer;
+}
+.tabs button[aria-current] {
+  border-color: #348254;
+  color: #173d30;
+  font-weight: 650;
+}
+.workspace,
+.login {
+  max-width: 1120px;
+  margin: auto;
+  padding: 40px 24px 80px;
+}
+.login {
+  display: grid;
+  grid-template-columns: 1fr minmax(300px, 400px);
+  gap: 9%;
+  align-items: center;
+  min-height: 68vh;
+}
+.intro p {
+  font-size: 19px;
+  max-width: 37ch;
+  color: #52665e;
+}
+.heading,
+.metrics,
+.fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+}
+.heading {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+small {
+  display: block;
+  color: #4d6b5c;
+  font-size: 13px;
+}
+.intro small {
+  color: #487342;
+  letter-spacing: 0.13em;
+  font-weight: 700;
+}
+h1,
+h2,
+p {
+  margin: 0 0 15px;
+}
+h1 {
+  font-size: clamp(36px, 6vw, 60px);
+  line-height: 1.07;
+  letter-spacing: -0.055em;
+  margin-top: 8px;
+}
+.heading h1 {
+  margin-bottom: 0;
+}
+h2 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.panel {
+  background: #fff;
+  border: 1px solid #d7e1d8;
+  border-radius: 16px;
+  padding: 26px;
+  margin: 0 0 18px;
+  overflow-x: auto;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+  font-size: 14px;
+  margin: 12px 0;
+}
+input,
+select {
+  padding: 10px 12px;
+  border: 1px solid #afc3b7;
+  border-radius: 6px;
+  font: inherit;
+  background: #fff;
+  color: #18352f;
+  max-width: 100%;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+th,
+td {
+  padding: 13px 8px;
+  border-bottom: 1px solid #e3e9e2;
+}
+th {
+  font-size: 13px;
+  color: #53695f;
+}
+details {
+  margin-top: 18px;
+}
+summary {
+  cursor: pointer;
+  color: #316b51;
+}
+details p {
+  margin: 0.5em 0;
+}
+.metrics {
+  border-block: 1px solid #e2e8df;
+  padding: 18px 0;
+  margin: 15px 0;
+  gap: 50px;
+}
+.metrics strong {
+  font-size: 30px;
+  letter-spacing: -0.045em;
+}
+.fields {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.panel .p-button {
+  margin: 8px 0;
+}
+a {
+  color: #236851;
+}
+[role='alert'] {
+  color: #9c3b25;
+}
+code {
+  overflow-wrap: anywhere;
+}
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.toolbar h2 {
+  margin: 0;
+}
+.photos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.photo-card {
+  margin: 0;
+  border: 1px solid #d7e1d8;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f9fbf8;
+}
+.photo-card img {
+  display: block;
+  width: 100%;
+  height: 140px;
+  object-fit: cover;
+}
+.photo-card figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.photo-card small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .login {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .tabs {
+    gap: 15px;
+    overflow-x: auto;
+  }
+  .bar {
+    padding-inline: 16px;
+  }
+  .identity {
+    max-width: 55%;
+    text-align: right;
+  }
+  .workspace {
+    padding: 28px 13px;
+  }
+  .panel {
+    padding: 17px;
+  }
+  .heading,
+  .metrics {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .login {
+    padding: 28px 18px;
+  }
+  .metrics strong {
+    font-size: 24px;
+  }
+  .fields {
+    gap: 8px;
+  }
+  th,
+  td {
+    padding: 9px 5px;
+    font-size: 14px;
+  }
+}
