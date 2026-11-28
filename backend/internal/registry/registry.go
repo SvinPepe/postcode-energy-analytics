@@ -78,7 +78,7 @@ func (s Store) Actor(ctx context.Context, id string) (Actor, error) {
 	a := Actor{UserID: id, BranchIDs: []string{}}
 	var branch, region sql.NullString
 	err := s.DB.QueryRowContext(ctx, `SELECT u.username,a.role,a.branch_id,a.region_id
- FROM actors a JOIN users u ON u.id=a.user_id WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`, id).Scan(&a.Login, &a.Role, &branch, &region)
+ FROM actors a JOIN public.users u ON u.id=a.user_id WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`, id).Scan(&a.Login, &a.Role, &branch, &region)
 	if err != nil {
 		return a, err
 	}

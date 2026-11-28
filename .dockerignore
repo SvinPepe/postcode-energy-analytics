@@ -9,3 +9,4 @@ frontend/dist/
 !data/
 !data/water.sql
 !data/comparisons.json
+!postcode_energy_synthetic.zip

@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:17-alpine
+    # FastSchema uses the database default. The application pool selects energy explicitly.
+    command: ["postgres", "-c", "search_path=public"]
     environment:
       POSTGRES_DB: energy
       POSTGRES_USER: energy

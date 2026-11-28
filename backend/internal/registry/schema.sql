@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS branches (
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS consumer_category text NOT NULL DEFAULT 'Прочие потребители';
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS includes_vat boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS actors (
-    user_id uuid PRIMARY KEY REFERENCES users(id),
+    user_id uuid PRIMARY KEY REFERENCES public.users(id),
     role text NOT NULL,
     branch_id text REFERENCES branches,
     region_id text

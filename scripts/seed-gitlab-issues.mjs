@@ -243,14 +243,15 @@ const issues = [
     ].join('\n'),
   },
   {
-    title: '[Интеграция][P0] Стыковка БД на 36 ОПС, заморозка OpenAPI и зелёный CI (29 ноя)',
+    title: '[Интеграция][P0] Стыковка БД на 36 ОПС, заморозка OpenAPI и локальная приёмка (29 ноя)',
+    previousTitle: '[Интеграция][P0] Стыковка БД на 36 ОПС, заморозка OpenAPI и зелёный CI (29 ноя)',
     labels: ['P0', 'integration'],
     milestone: '28-29 ноя · P0 MVP',
     description: [
       'См. `docs/tasks/README.md`.',
       '',
       '### Что сделать',
-      '- Проверить совместную работу всех 4 модулей в `main`, заморозить `contracts/openapi.yaml` и убедиться, что `check:contracts`, `smoke.mjs --workflow` и `metering-check` зелёные.',
+      '- Из свежего клона командного GitLab поднять приложение по README, выполнить локально `check:contracts`, `test:api -- --workflow` и `metering-check`, записать SHA и результаты в MR. Зафиксировать `contracts/openapi.yaml`.',
     ].join('\n'),
   },
   {
@@ -340,7 +341,7 @@ for (const issue of issues) {
     labels: issue.labels.join(','),
     ...(milestoneId ? { milestone_id: milestoneId } : {}),
   }
-  const found = issueByTitle.get(issue.title)
+  const found = issueByTitle.get(issue.title) ?? issueByTitle.get(issue.previousTitle)
   if (!found) {
     const { json } = await api('/issues', { method: 'POST', body: payload })
     created++

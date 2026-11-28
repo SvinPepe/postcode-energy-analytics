@@ -61,6 +61,14 @@ for (const [login, role] of Object.entries(roles)) {
     listed.map((b) => b.branch_id),
     me.branch_ids,
   )
+  if (login === 'admin') {
+    const archive = listed.filter((item) => !['branch-a', 'branch-b'].includes(item.branch_id))
+    assert.equal(archive.length, 36)
+    assert.equal(new Set(me.branch_ids).size, 38)
+    assert.deepEqual([...new Set(archive.map((item) => item.region_id))].sort(), ['23', '24', '47'])
+    assert.ok(me.branch_ids.includes('branch-a') && me.branch_ids.includes('branch-b'))
+    continue
+  }
   assert.deepEqual(
     me.branch_ids,
     login === 'employee'

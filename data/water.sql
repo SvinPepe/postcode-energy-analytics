@@ -1,5 +1,5 @@
 -- Синтетические ОПС. Все объёмы относятся к холодной питьевой воде.
-INSERT INTO branches VALUES
+INSERT INTO branches (branch_id, name, region_id, area_m2) VALUES
     ('branch-a','Отделение А','77',120),
     ('branch-b','Отделение Б','77',150)
 ON CONFLICT DO NOTHING;
