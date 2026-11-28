@@ -115,3 +115,18 @@ func TestValidationAndWorkflowSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListBranchesWithoutAccess(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	list, err := Service{DB: db}.ListBranches(context.Background(), nil)
+	if err != nil || list == nil || len(list) != 0 {
+		t.Fatalf("ListBranches(nil) = %+v, %v", list, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

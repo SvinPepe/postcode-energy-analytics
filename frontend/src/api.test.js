@@ -8,6 +8,8 @@ import {
   isExternalUrl,
   resourceTitle,
   periodQuery,
+  noMetersMessage,
+  setCatalog,
 } from './api.js'
 
 test('diffDecimal and compareDecimal avoid float drift', () => {
@@ -31,6 +33,9 @@ test('isExternalUrl, resourceTitle, and periodQuery', () => {
   assert.equal(resourceTitle('water'), 'Питьевая вода')
   assert.equal(resourceTitle('EL'), 'Электроэнергия')
   assert.equal(periodQuery('2026-10'), '?resource_id=water&period=2026-10')
+  setCatalog({ resources: [{ resource_id: 'HEAT', name: 'Тепловая энергия' }] })
+  assert.equal(resourceTitle('HEAT'), 'Тепловая энергия')
+  assert.equal(resourceTitle('water'), 'Питьевая вода')
 })
 
 test('api handles 204, non-JSON error responses, and JSON responses', async () => {
@@ -46,7 +51,18 @@ test('api handles 204, non-JSON error responses, and JSON responses', async () =
       })
     await assert.rejects(
       () => api('/me'),
-      (err) => err.message === 'Ошибка запроса (502)',
+      (err) => err.message === 'Ошибка запроса (502)' && err.status === 502,
+    )
+
+    globalThis.fetch = async () =>
+      Response.json({ message: 'Запись не найдена' }, { status: 404 })
+    await assert.rejects(
+      () => api('/branches/OPS-23-001/calculation'),
+      (err) => err.message === 'Запись не найдена' && err.status === 404,
+    )
+    assert.equal(
+      noMetersMessage(),
+      'У отделения нет приборов учёта по ресурсу «Питьевая вода».',
     )
 
     globalThis.fetch = async () =>

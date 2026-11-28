@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import { api, roles } from './api'
+import { api, roles, setCatalog } from './api'
 import Registry from './features/registry/Registry.vue'
 import Metering from './features/metering/Metering.vue'
 import Analytics from './features/analytics/Analytics.vue'
@@ -36,7 +36,12 @@ const subtitle = computed(() => {
 })
 
 async function load() {
-  const [actor, list] = await Promise.all([api('/me'), api('/branches')])
+  const [actor, list, catalog] = await Promise.all([
+    api('/me'),
+    api('/branches'),
+    api('/catalog'),
+  ])
+  setCatalog(catalog)
   account.value = actor
   branches.value = list
   selected.value = list[0]?.branch_id || ''

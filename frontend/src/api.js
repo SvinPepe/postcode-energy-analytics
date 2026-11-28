@@ -21,11 +21,17 @@ async function parseError(res, path) {
   if (res.status === 401 && path !== '/login' && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('session-expired'))
   }
-  if (path === '/login') {
-    throw new Error(result?.message || 'Проверьте логин и пароль.')
-  }
-  throw new Error(result?.message || `Ошибка запроса (${res.status})`)
+  const error = new Error(
+    path === '/login'
+      ? result?.message || 'Проверьте логин и пароль.'
+      : result?.message || `Ошибка запроса (${res.status})`,
+  )
+  error.status = res.status
+  throw error
 }
+
+export const noMetersMessage = (resourceId = 'water') =>
+  `У отделения нет приборов учёта по ресурсу «${resourceTitle(resourceId)}».`
 
 export async function api(path, { method = 'GET', body, csv = false } = {}) {
   const headers = { Accept: 'application/json', ...authHeaders() }
@@ -135,6 +141,11 @@ const resourceNames = {
 }
 
 export const resourceTitle = (id) => resourceNames[id] || id || 'Ресурс'
+
+// Names from the server catalog replace the built-in fallbacks above.
+export function setCatalog(catalog) {
+  for (const r of catalog?.resources || []) resourceNames[r.resource_id] = r.name
+}
 
 export const number = (value) =>
   value == null

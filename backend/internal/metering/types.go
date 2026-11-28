@@ -3,15 +3,23 @@ package metering
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
+
+	"postcode.energy/backend/internal/migrate"
 )
 
 //go:embed schema.sql
 var Schema string
 
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var Migrations = migrate.MustLoad("metering", migrationFiles)
+
 var ErrInvalid = errors.New("некорректные показания")
 var ErrConflict = errors.New("на эту дату уже записано другое значение")
+var ErrOrder = errors.New("накопительное показание не может уменьшаться")
 
 type Store struct{ DB *sql.DB }
 type Key struct {
@@ -58,7 +66,9 @@ type Reader interface {
 }
 type Service interface {
 	Reader
-	Record(context.Context, string, []Reading, bool) (ImportResult, error)
+	Record(ctx context.Context, author, branch string, readings []Reading, replace bool) (ImportResult, error)
+	Usage(ctx context.Context, branches []string, resource, period string) ([]MonthlyUsage, error)
+	History(ctx context.Context, branch, resource, from, to string) ([]MonthlyUsage, error)
 }
 type ImportResult struct {
 	Inserted  int `json:"inserted"`

@@ -38,6 +38,9 @@ func TestActorAllows(t *testing.T) {
 		{"archive admin read demo forbidden", Actor{Role: "admin", archiveScope: true, BranchIDs: []string{"OPS-47-005"}}, Read, "branch-a", false},
 		{"admin photo allowed", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, PhotoWrite, "branch-a", true},
 		{"admin record forbidden", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, Record, "branch-a", false},
+		{"admin demo reset allowed", Actor{Role: "admin"}, ResetDemo, "", true},
+		{"archive admin demo reset forbidden", Actor{Role: "admin", archiveScope: true}, ResetDemo, "", false},
+		{"manager demo reset forbidden", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a"}}, ResetDemo, "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

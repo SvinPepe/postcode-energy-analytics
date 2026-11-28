@@ -9,7 +9,10 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
+
+	"github.com/shopspring/decimal"
 
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/metering"
@@ -21,12 +24,18 @@ type Authenticator interface {
 	UserID(token string) (string, error)
 }
 
+// Resetter restores the shared demo branches for the next reviewer.
+type Resetter interface {
+	Reset(context.Context) error
+}
+
 type Server struct {
 	Auth     Authenticator
 	Registry registry.Repository
 	Usage    metering.Service
 	Insights analytics.Reader
 	Works    operations.Manager
+	Demo     Resetter
 }
 
 type handler func(context.Context, registry.Actor, *http.Request) (any, error)
@@ -61,7 +70,7 @@ func failure(w http.ResponseWriter, err error) {
 		status, msg = http.StatusNotFound, "Запись не найдена"
 	case errors.Is(err, metering.ErrInvalid), errors.Is(err, registry.ErrInvalid):
 		status, msg = http.StatusBadRequest, "Проверьте поля запроса"
-	case errors.Is(err, metering.ErrConflict):
+	case errors.Is(err, metering.ErrConflict), errors.Is(err, metering.ErrOrder):
 		status, msg = http.StatusConflict, err.Error()
 	default:
 		log.Printf("API: %v", err)
@@ -140,12 +149,84 @@ func queryKey(r *http.Request) metering.Key {
 	return metering.Key{BranchID: r.PathValue("branch"), ResourceID: r.URL.Query().Get("resource_id"), Period: r.URL.Query().Get("period")}
 }
 
+var queueRank = map[string]int{"check_consumption": 0, "clarify_data": 1, "insufficient_data": 2}
+
+// sortAlerts puts consumption checks first, the largest money priority first,
+// cards without an exact amount after them, then data and coverage cards.
+func sortAlerts(list []analytics.Alert) {
+	amount := func(a analytics.Alert) (decimal.Decimal, bool) {
+		if a.Priority == nil {
+			return decimal.Zero, false
+		}
+		d, err := decimal.NewFromString(*a.Priority)
+		return d, err == nil
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if queueRank[a.Queue] != queueRank[b.Queue] {
+			return queueRank[a.Queue] < queueRank[b.Queue]
+		}
+		x, okA := amount(a)
+		y, okB := amount(b)
+		if okA != okB {
+			return okA
+		}
+		if okA && !x.Equal(y) {
+			return x.GreaterThan(y)
+		}
+		return a.BranchID < b.BranchID
+	})
+}
+
+// networkAlerts evaluates every branch the actor can open; branches without
+// meters for the resource have nothing to evaluate and are skipped.
+func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.Key) ([]analytics.Alert, error) {
+	list := []analytics.Alert{}
+	for _, branch := range a.BranchIDs {
+		k.BranchID = branch
+		cards, err := s.Insights.Alerts(ctx, k)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, cards...)
+	}
+	sortAlerts(list)
+	return list, nil
+}
+
 func (s Server) Routes(mux *http.ServeMux) {
 	const root = "/api/v1"
 	const branch = root + "/branches/{branch}"
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		failure(w, HTTPError{http.StatusNotFound, "Маршрут API не найден"})
+	})
 	mux.HandleFunc("GET "+root+"/me", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) { return a, nil }))
 	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, _ *http.Request) (any, error) {
 		return s.Registry.Branches(ctx, a.BranchIDs)
+	}))
+	mux.HandleFunc("GET "+root+"/catalog", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, _ *http.Request) (any, error) {
+		return s.Registry.Catalog(ctx)
+	}))
+	// Network views read stored months and cards for every accessible branch.
+	mux.HandleFunc("GET "+root+"/usage", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		return s.Usage.Usage(ctx, a.BranchIDs, q.Get("resource_id"), q.Get("period"))
+	}))
+	mux.HandleFunc("GET "+root+"/alerts", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		return s.networkAlerts(ctx, a, queryKey(r))
+	}))
+	mux.HandleFunc("GET "+root+"/works", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, _ *http.Request) (any, error) {
+		return s.Works.ListBranches(ctx, a.BranchIDs)
+	}))
+	mux.HandleFunc("POST "+root+"/demo/reset", s.protect(registry.ResetDemo, func(ctx context.Context, a registry.Actor, _ *http.Request) (any, error) {
+		if err := s.Demo.Reset(ctx); err != nil {
+			return nil, err
+		}
+		log.Printf("demo branches reset by %s", a.Login)
+		return map[string]string{"message": "Демо-данные отделений А и Б восстановлены"}, nil
 	}))
 	mux.HandleFunc("GET "+branch, s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Registry.Branch(ctx, r.PathValue("branch"))
@@ -156,25 +237,29 @@ func (s Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+branch+"/photos", s.uploadPhoto)
 	mux.HandleFunc("GET "+branch+"/photos/{photo}", s.getPhoto)
 	mux.HandleFunc("DELETE "+branch+"/photos/{photo}", s.deletePhoto)
+	mux.HandleFunc("GET "+branch+"/usage", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		return s.Usage.History(ctx, r.PathValue("branch"), q.Get("resource_id"), q.Get("from"), q.Get("to"))
+	}))
 	mux.HandleFunc("GET "+branch+"/calculation", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Usage.Calculation(ctx, queryKey(r))
 	}))
 	mux.HandleFunc("GET "+branch+"/alerts", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Insights.Alerts(ctx, queryKey(r))
 	}))
-	mux.HandleFunc("PUT "+branch+"/reading", s.protect(registry.Record, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+	mux.HandleFunc("PUT "+branch+"/reading", s.protect(registry.Record, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		var input metering.Reading
 		if err := decode(r, &input); err != nil {
 			return nil, err
 		}
-		return s.Usage.Record(ctx, r.PathValue("branch"), []metering.Reading{input}, true)
+		return s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), []metering.Reading{input}, true)
 	}))
-	mux.HandleFunc("POST "+branch+"/readings/import", s.protect(registry.Record, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+	mux.HandleFunc("POST "+branch+"/readings/import", s.protect(registry.Record, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		records, err := metering.ParseCSV(r.Body, r.PathValue("branch"))
 		if err != nil {
 			return nil, err
 		}
-		return s.Usage.Record(ctx, r.PathValue("branch"), records, false)
+		return s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), records, false)
 	}))
 	mux.HandleFunc("GET "+branch+"/works", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Works.List(ctx, r.PathValue("branch"))

@@ -121,6 +121,13 @@ func median(values []string) (decimal.Decimal, error) {
 	return numbers[(n-1)/2].Add(numbers[n/2]).Div(decimal.NewFromInt(2)), nil
 }
 
+// AlertID is the one card key per branch, resource and period that work requests refer to.
+func AlertID(k metering.Key) string {
+	return k.BranchID + "." + k.ResourceID + "." + k.Period
+}
+
+const insufficientData = "Недостаточно данных для сравнения: нет пригодной истории расхода и группы похожих отделений за период."
+
 func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	usage, err := s.Usage.Calculation(ctx, k)
 	if err != nil {
@@ -128,7 +135,7 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	}
 	a := Alert{
 		Key:           k,
-		ID:            k.BranchID + "." + k.ResourceID + "." + k.Period,
+		ID:            AlertID(k),
 		CalculationID: usage.ID,
 		Quantity:      usage.Quantity,
 		Unit:          usage.Unit,
@@ -140,9 +147,15 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 		a.Recommendation = "Сверить накопительные показания за период."
 		return []Alert{a}, nil
 	}
+	// An empty list means "compared, no excess"; a period without a usable basis says so.
+	notEvaluated := func() ([]Alert, error) {
+		a.Queue = "insufficient_data"
+		a.Recommendation = insufficientData
+		return []Alert{a}, nil
+	}
 	bench, ok := s.findBenchmark(k)
 	if !ok {
-		return []Alert{}, nil
+		return notEvaluated()
 	}
 	previous := k
 	previous.Period = bench.Previous
@@ -199,6 +212,10 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	history := append([]string(nil), bench.History...)
 	if prev.Quantity != nil {
 		history = append(history, *prev.Quantity)
+	}
+	evaluated := len(history) >= 3 || (prev.Quantity != nil && len(bench.PreviousPeers) >= 3 && len(bench.CurrentPeers) >= 3)
+	if !evaluated {
+		return notEvaluated()
 	}
 	if len(history) >= 3 {
 		med, err := median(history)
