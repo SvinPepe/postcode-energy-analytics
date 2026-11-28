@@ -3,7 +3,6 @@ package main
 import (
 	"archive/zip"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	fsio "io/fs"
@@ -91,7 +90,7 @@ func run() error {
 		return fmt.Errorf("registry archive: %w", err)
 	}
 	defer archive.Close()
-	if err = bootstrap(ctx, pool, app, seed, &archive.Reader); err != nil {
+	if err = bootstrap(ctx, app.DB(), seed, &archive.Reader); err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
 	auth, err := app.HTTPAdaptor()
@@ -143,45 +142,47 @@ func run() error {
 	}
 }
 
-func bootstrap(ctx context.Context, pool *sql.DB, app *fastschema.App, seed []byte, archive fsio.FS) error {
-	tx, err := pool.BeginTx(ctx, nil)
+func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.FS) error {
+	tx, err := client.Tx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(763215)"); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(763215)"); err != nil {
 		return err
 	}
-	// FastSchema creates users on its own connection. Finish those writes before
-	// creating the foreign key from actors, which takes a lock on users.
-	accountIDs := make(map[string]string)
+	for _, ddl := range []string{"CREATE SCHEMA IF NOT EXISTS energy", "SET LOCAL search_path TO energy, public", registry.Schema, metering.Schema, operations.Schema} {
+		if _, err := tx.Exec(ctx, ddl); err != nil {
+			return err
+		}
+	}
+	if err := registry.ImportArchive(ctx, tx, archive, os.Getenv("ARCHIVE_DEMO_PASSWORD")); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, string(seed)); err != nil {
+		return err
+	}
 	for _, acct := range registry.DemoAccounts {
+		rows, err := tx.Query(ctx, "SELECT id::text AS user_id FROM public.users WHERE username=$1", acct.Login)
+		if err != nil {
+			return err
+		}
 		var userID string
-		err := tx.QueryRowContext(ctx, "SELECT id::text FROM public.users WHERE username=$1", acct.Login).Scan(&userID)
-		if errors.Is(err, sql.ErrNoRows) {
-			u, createErr := db.Builder[*fs.User](app.DB()).Create(ctx, fs.Map{"username": acct.Login, "email": acct.Login + "@postcode.example", "provider": "local", "provider_id": acct.Login, "active": true, "password": env("DEMO_PASSWORD", "PostCode-demo1!")})
-			if createErr != nil {
-				return createErr
+		if len(rows) == 0 {
+			user, err := db.Builder[*fs.User](tx).Create(ctx, fs.Map{
+				"username": acct.Login, "email": acct.Login + "@postcode.example", "provider": "local",
+				"provider_id": acct.Login, "active": true, "password": env("DEMO_PASSWORD", "PostCode-demo1!"),
+			})
+			if err != nil {
+				return err
 			}
-			userID = u.ID.String()
-		} else if err != nil {
-			return err
+			userID = user.ID.String()
+		} else {
+			userID = rows[0].GetString("user_id")
 		}
-		accountIDs[acct.Login] = userID
-	}
-	for _, ddl := range []string{"CREATE SCHEMA IF NOT EXISTS energy", registry.Schema, metering.Schema, operations.Schema} {
-		if _, err := tx.ExecContext(ctx, ddl); err != nil {
-			return err
-		}
-	}
-	if err := registry.ImportBranches(ctx, tx, archive); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, string(seed)); err != nil {
-		return err
-	}
-	for _, acct := range registry.DemoAccounts {
-		_, err = tx.ExecContext(ctx, `INSERT INTO actors(user_id,role,branch_id,region_id) VALUES($1,$2,NULLIF($3,''),NULLIF($4,'')) ON CONFLICT DO NOTHING`, accountIDs[acct.Login], acct.Role, acct.Branch, acct.Region)
+		_, err = tx.Exec(ctx, `INSERT INTO actors (user_id,role,branch_id,region_id)
+			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,'')) ON CONFLICT (user_id) DO NOTHING`,
+			userID, acct.Role, acct.Branch, acct.Region)
 		if err != nil {
 			return err
 		}

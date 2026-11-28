@@ -26,6 +26,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "401":
+          description: Учётная запись неактивна (FastSchema)
         "422":
           description: Неверная пара логин/пароль (FastSchema)
       security: []
