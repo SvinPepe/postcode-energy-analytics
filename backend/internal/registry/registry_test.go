@@ -34,6 +34,8 @@ func TestActorAllows(t *testing.T) {
 		{"operations assign allowed", Actor{Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}}, Assign, "branch-b", true},
 		{"operations photo forbidden", Actor{Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}}, PhotoWrite, "branch-b", false},
 		{"admin read unknown passes Allows", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, Read, "missing", true},
+		{"archive admin read assigned", Actor{Role: "admin", archiveScope: true, BranchIDs: []string{"OPS-47-005"}}, Read, "OPS-47-005", true},
+		{"archive admin read demo forbidden", Actor{Role: "admin", archiveScope: true, BranchIDs: []string{"OPS-47-005"}}, Read, "branch-a", false},
 		{"admin photo allowed", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, PhotoWrite, "branch-a", true},
 		{"admin record forbidden", Actor{Role: "admin", BranchIDs: []string{"branch-a"}}, Record, "branch-a", false},
 	}
@@ -57,8 +59,8 @@ func TestStoreActorAndBranches(t *testing.T) {
 
 	mock.ExpectQuery("SELECT u.username,a.role,a.branch_id,a.region_id").
 		WithArgs("user-1").
-		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id"}).
-			AddRow("manager", "regional_manager", nil, "77"))
+		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id", "archive_scope"}).
+			AddRow("manager", "regional_manager", nil, "77", false))
 	mock.ExpectQuery("SELECT branch_id FROM branches").
 		WithArgs("regional_manager", "", "77").
 		WillReturnRows(sqlmock.NewRows([]string{"branch_id"}).AddRow("branch-a").AddRow("branch-b"))
@@ -85,6 +87,34 @@ func TestStoreActorAndBranches(t *testing.T) {
 	branches, err := s.Branches(ctx, []string{"branch-a", "branch-b"})
 	if err != nil || len(branches) != 2 || branches[1].Area != "150" {
 		t.Fatalf("Branches = %+v, %v", branches, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArchiveActorWithAllGrantsRevoked(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const userID = "archive-manager"
+	mock.ExpectQuery("SELECT u.username,a.role,a.branch_id,a.region_id").
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id", "archive_scope"}).
+			AddRow("USR-REGIONAL_MANAGER-47", "regional_manager", nil, "47", true))
+	mock.ExpectQuery("SELECT branch_id FROM actor_branch_access").
+		WithArgs(userID).
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id"}))
+
+	actor, err := (Store{DB: db}).Actor(context.Background(), userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actor.BranchIDs) != 0 || actor.Allows(Read, "OPS-47-005") {
+		t.Fatalf("unexpected restored access: %+v", actor)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
