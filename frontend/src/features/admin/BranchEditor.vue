@@ -13,6 +13,8 @@ const error = ref('')
 const status = ref('')
 const employees = computed(() => props.users.filter((user) => user.role === 'employee'))
 const managers = computed(() => props.users.filter((user) => user.role === 'branch_manager'))
+const userLabel = (user) => (user.display_name === user.login ? user.login : `${user.display_name} · ${user.login}`)
+let nextEquipmentKey = 0
 
 function toDraft(card = {}) {
   const schedule = card.opening_hours || []
@@ -38,7 +40,7 @@ function toDraft(card = {}) {
         closed: !day?.opens_at,
       }
     }),
-    equipment: (card.equipment || []).map((item) => ({ ...item, saved: true })),
+    equipment: (card.equipment || []).map((item) => ({ ...item, saved: true, _key: ++nextEquipmentKey })),
   }
 }
 
@@ -63,7 +65,9 @@ async function loadBranch() {
 }
 
 function addEquipment() {
-  draft.value.equipment.push({ equipment_id: '', equipment_type: '', label: '', active: true, saved: false })
+  draft.value.equipment.push({
+    equipment_id: '', equipment_type: '', label: '', active: true, saved: false, _key: ++nextEquipmentKey,
+  })
 }
 
 async function save() {
@@ -76,7 +80,7 @@ async function save() {
     floors: floors === '' ? null : floors,
     employee_user_id: employee_user_id || null,
     manager_user_id: manager_user_id || null,
-    equipment: equipment.map(({ saved, ...item }) => item),
+    equipment: equipment.map(({ saved, _key, ...item }) => item),
   }
   if (hasHours) {
     body.opening_hours = hours.map(({ closed, iso_weekday, opens_at, closes_at }) => ({
@@ -96,9 +100,10 @@ async function save() {
     })
     editing.value = saved.branch_id
     draft.value = toDraft(saved)
-    status.value = 'Карточка сохранена.'
     await props.refreshDirectory()
+    status.value = 'Карточка сохранена.'
   } catch (e) {
+    status.value = ''
     error.value = e.message
   } finally {
     saving.value = false
@@ -142,13 +147,13 @@ async function save() {
           <label>Ответственный сотрудник
             <select v-model="draft.employee_user_id">
               <option value="">Не назначен</option>
-              <option v-for="user in employees" :key="user.user_id" :value="user.user_id">{{ user.display_name }}</option>
+              <option v-for="user in employees" :key="user.user_id" :value="user.user_id">{{ userLabel(user) }}</option>
             </select>
           </label>
           <label>Руководитель
             <select v-model="draft.manager_user_id">
               <option value="">Не назначен</option>
-              <option v-for="user in managers" :key="user.user_id" :value="user.user_id">{{ user.display_name }}</option>
+              <option v-for="user in managers" :key="user.user_id" :value="user.user_id">{{ userLabel(user) }}</option>
             </select>
           </label>
           <label>Категория потребителя <input v-model.trim="draft.consumer_category" required /></label>
@@ -172,7 +177,7 @@ async function save() {
 
         <div class="admin-section">
           <h3>Оборудование</h3>
-          <div v-for="(item, index) in draft.equipment" :key="index" class="admin-grid admin-equipment">
+          <div v-for="(item, index) in draft.equipment" :key="item._key" class="admin-grid admin-equipment">
             <label>Код оборудования <input v-model.trim="item.equipment_id" :readonly="item.saved" maxlength="128" required /></label>
             <label>Тип оборудования
               <select v-model="item.equipment_type" required>

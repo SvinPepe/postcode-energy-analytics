@@ -52,11 +52,12 @@ async function save() {
   try {
     const result = await api(path, { method: editing.value ? 'PUT' : 'POST', body })
     editing.value = id
-    status.value = 'Запись сохранена.'
     await props.refreshDirectory(result)
     const saved = result[kind.value].find((item) => entryID(item) === id)
     if (saved?.unit) draft.value.unit = saved.unit
+    status.value = 'Запись сохранена.'
   } catch (e) {
+    status.value = ''
     error.value = e.message
   } finally {
     saving.value = false

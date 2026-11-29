@@ -64,6 +64,7 @@ func saveOption(ctx context.Context, tx *sql.Tx, kind, id string, input CatalogI
 }
 
 func saveResource(ctx context.Context, tx *sql.Tx, id string, input CatalogInput, create bool) error {
+	rawUnit := input.Unit
 	input.Unit = strings.TrimSpace(input.Unit)
 	input.UnitLabel = strings.TrimSpace(input.UnitLabel)
 	if input.UnitLabel == "" || !positiveDecimal(input.ReadingStep) || (strings.EqualFold(id, "water") && id != "water") {
@@ -79,6 +80,9 @@ func saveResource(ctx context.Context, tx *sql.Tx, id string, input CatalogInput
 		_, err := tx.ExecContext(ctx, `INSERT INTO resources (resource_id,name,unit,unit_label,reading_step)
  VALUES ($1,$2,$3,$4,$5)`, id, input.Name, input.Unit, input.UnitLabel, input.ReadingStep)
 		return err
+	}
+	if rawUnit != "" && input.Unit == "" {
+		return ErrInvalid
 	}
 	var unit string
 	if err := tx.QueryRowContext(ctx, `SELECT unit FROM resources WHERE resource_id=$1 FOR UPDATE`, id).Scan(&unit); err != nil {

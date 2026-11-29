@@ -58,7 +58,12 @@ async function save() {
   try {
     const saved = await api(path, { method: editing.value ? 'PUT' : 'POST', body })
     items.value = [...items.value.filter((tariff) => tariff.tariff_id !== saved.tariff_id), saved]
-      .sort((a, b) => a.tariff_id.localeCompare(b.tariff_id, 'ru'))
+      .sort((a, b) =>
+        a.region_id.localeCompare(b.region_id, 'ru', { numeric: true }) ||
+        a.resource_id.localeCompare(b.resource_id, 'ru') ||
+        a.valid_from.localeCompare(b.valid_from) ||
+        a.tariff_id.localeCompare(b.tariff_id, 'ru'),
+      )
     editing.value = saved.tariff_id
     draft.value = toDraft(saved)
     status.value = 'Тариф сохранён.'

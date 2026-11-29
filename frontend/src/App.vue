@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { api, roles, setCatalog } from './api'
@@ -68,6 +68,11 @@ function openRegistryCard(id) {
   registryBranch.value = id
   section.value = 'Реестр'
 }
+watch(section, (next, prev) => {
+  if (prev === 'Реестр' && next !== 'Реестр') {
+    registryBranch.value = ''
+  }
+})
 async function enter() {
   busy.value = true
   error.value = ''

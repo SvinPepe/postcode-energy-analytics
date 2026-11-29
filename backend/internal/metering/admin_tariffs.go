@@ -70,7 +70,8 @@ func (input TariffInput) valid(id string) bool {
 	from, fromErr := time.Parse(time.DateOnly, input.From)
 	until, untilErr := time.Parse(time.DateOnly, input.Until)
 	return registry.ValidCode(id) && input.Category != "" && input.Source != "" && input.IncludesVAT != nil &&
-		fromErr == nil && untilErr == nil && from.Year() > 0 && from.Before(until) && tariffRate.MatchString(input.Rate)
+		fromErr == nil && untilErr == nil && from.Year() > 0 && from.Before(until) &&
+		len(input.Rate) <= 64 && tariffRate.MatchString(input.Rate)
 }
 
 func (s Store) SaveTariff(ctx context.Context, id string, input TariffInput, create bool) (AdminTariff, error) {

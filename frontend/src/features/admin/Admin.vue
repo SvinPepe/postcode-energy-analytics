@@ -34,15 +34,19 @@ const regions = computed(() => {
     .map(([id, name]) => ({ id, name }))
 })
 
+let usersLoadSeq = 0
+
 async function loadUsers() {
+  const seq = ++usersLoadSeq
   loading.value = true
   error.value = ''
   try {
-    users.value = await api('/admin/users')
+    const list = await api('/admin/users')
+    if (seq === usersLoadSeq) users.value = list
   } catch (e) {
-    error.value = e.message
+    if (seq === usersLoadSeq) error.value = e.message
   } finally {
-    loading.value = false
+    if (seq === usersLoadSeq) loading.value = false
   }
 }
 
@@ -52,7 +56,7 @@ function updateUser(saved) {
 
 onMounted(loadUsers)
 watch(panel, (value) => {
-  if (value === 'access') loadUsers()
+  if (value === 'access' || (value === 'branches' && error.value)) loadUsers()
 })
 </script>
 

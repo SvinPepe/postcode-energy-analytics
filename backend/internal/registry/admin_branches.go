@@ -63,6 +63,7 @@ func (s Store) AdminBranch(ctx context.Context, id string) (AdminBranch, error) 
 
 func (input BranchInput) validate(id string) error {
 	if !ValidCode(id) || input.Name == "" || input.ConsumerCategory == "" ||
+		(input.TypeID != "" && !ValidCode(input.TypeID)) ||
 		!positiveDecimal(input.Area) || input.IncludesVAT == nil ||
 		(input.Floors != nil && (*input.Floors <= 0 || *input.Floors > math.MaxInt32)) {
 		return ErrInvalid
@@ -83,7 +84,7 @@ func (input BranchInput) validate(id string) error {
 	}
 	seen := make(map[string]bool, len(input.Equipment))
 	for _, item := range input.Equipment {
-		if !ValidCode(item.ID) || strings.TrimSpace(item.Label) == "" || item.Active == nil || seen[item.ID] {
+		if !ValidCode(item.ID) || !ValidCode(item.TypeID) || strings.TrimSpace(item.Label) == "" || item.Active == nil || seen[item.ID] {
 			return ErrInvalid
 		}
 		seen[item.ID] = true
@@ -118,6 +119,7 @@ func responsibleID(ctx context.Context, tx *sql.Tx, input *string, role string) 
 
 func (s Store) SaveBranch(ctx context.Context, id string, input BranchInput, create bool) (AdminBranch, error) {
 	input.Name = strings.TrimSpace(input.Name)
+	input.TypeID = strings.TrimSpace(input.TypeID)
 	input.Address = strings.TrimSpace(input.Address)
 	input.ConsumerCategory = strings.TrimSpace(input.ConsumerCategory)
 	if err := input.validate(id); err != nil {
