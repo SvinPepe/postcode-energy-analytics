@@ -34,6 +34,7 @@ assert.equal(
 request('assignWork', await example('assignment'))
 request('recordReading', await example('reading'))
 response('listPhotos', await example('photos'))
+for (const card of await example('branch-cards')) response('branch', card)
 console.log(
-  'OpenAPI и примеры А/Б, неполного расчёта, замера и заявки прошли проверку.',
+  'OpenAPI и примеры карточек, расчётов А/Б, замера и заявки прошли проверку.',
 )

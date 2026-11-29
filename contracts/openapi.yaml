@@ -54,6 +54,17 @@ paths:
     get:
       operationId: branches
       summary: Доступные отделения
+      parameters:
+        - name: region_id
+          in: query
+          description: Идентификатор региона отделения, включая 77 для А и Б. Пустое значение отключает фильтр.
+          schema:
+            type: string
+        - name: type_id
+          in: query
+          description: Идентификатор типа объекта. Пустое значение отключает фильтр.
+          schema:
+            type: string
       responses:
         "200":
           description: Успешный результат
@@ -88,7 +99,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Branch"
+                $ref: "#/components/schemas/BranchCard"
         "400":
           $ref: "#/components/responses/Error400"
         "401":
@@ -771,7 +782,11 @@ components:
             minLength: 1
     Branch:
       type: object
-      additionalProperties: false
+      allOf:
+        - $ref: "#/components/schemas/BranchFields"
+      unevaluatedProperties: false
+    BranchFields:
+      type: object
       required:
         - branch_id
         - name
@@ -790,6 +805,83 @@ components:
         area_m2:
           type: string
           pattern: ^[0-9]+(\.[0-9]+)?$
+        region_name:
+          type: string
+          minLength: 1
+        type_id:
+          type: string
+          minLength: 1
+        type_name:
+          type: string
+          minLength: 1
+    BranchCard:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/BranchFields"
+        - type: object
+          required: [consumer_category, includes_vat, opening_hours, equipment]
+          properties:
+            address:
+              type: string
+              minLength: 1
+            floors:
+              type: integer
+              minimum: 1
+            employee_name:
+              type: string
+              minLength: 1
+            manager_name:
+              type: string
+              minLength: 1
+            consumer_category:
+              type: string
+            includes_vat:
+              type: boolean
+            opening_hours:
+              type: array
+              description: График по местному времени отделения, начиная с понедельника.
+              items:
+                $ref: "#/components/schemas/OpeningHour"
+            equipment:
+              type: array
+              items:
+                $ref: "#/components/schemas/BranchEquipment"
+      unevaluatedProperties: false
+    OpeningHour:
+      type: object
+      additionalProperties: false
+      required: [iso_weekday, opens_at, closes_at]
+      properties:
+        iso_weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        opens_at:
+          type: [string, 'null']
+          pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: Время открытия в формате ЧЧ:ММ. Для выходного оба времени равны null.
+        closes_at:
+          type: [string, 'null']
+          pattern: '^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00)$'
+    BranchEquipment:
+      type: object
+      additionalProperties: false
+      required: [equipment_id, equipment_type, type_name, label, active]
+      properties:
+        equipment_id:
+          type: string
+          minLength: 1
+        equipment_type:
+          type: string
+          minLength: 1
+        type_name:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        active:
+          type: boolean
     FieldDefinition:
       type: object
       additionalProperties: false

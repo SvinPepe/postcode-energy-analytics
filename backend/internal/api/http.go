@@ -204,8 +204,9 @@ func (s Server) Routes(mux *http.ServeMux) {
 		failure(w, HTTPError{http.StatusNotFound, "Маршрут API не найден"})
 	})
 	mux.HandleFunc("GET "+root+"/me", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) { return a, nil }))
-	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, _ *http.Request) (any, error) {
-		return s.Registry.Branches(ctx, a.BranchIDs)
+	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		return s.Registry.Branches(ctx, a.BranchIDs, registry.BranchFilter{RegionID: q.Get("region_id"), TypeID: q.Get("type_id")})
 	}))
 	mux.HandleFunc("GET "+root+"/catalog", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, _ *http.Request) (any, error) {
 		return s.Registry.Catalog(ctx)

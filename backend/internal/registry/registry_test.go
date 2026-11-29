@@ -76,18 +76,18 @@ func TestStoreActorAndBranches(t *testing.T) {
 		t.Fatalf("unexpected actor: %+v", actor)
 	}
 
-	empty, err := s.Branches(ctx, nil)
+	empty, err := s.Branches(ctx, nil, BranchFilter{})
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty Branches = %+v, %v", empty, err)
 	}
 
-	mock.ExpectQuery("SELECT branch_id,name,region_id,area_m2::text FROM branches WHERE branch_id IN").
-		WithArgs("branch-a", "branch-b").
-		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2"}).
-			AddRow("branch-a", "Отделение А", "77", "120").
-			AddRow("branch-b", "Отделение Б", "77", "150"))
+	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
+		WithArgs("77", "", "branch-a", "branch-b").
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name"}).
+			AddRow("branch-a", "Отделение А", "77", "120", "", "", "").
+			AddRow("branch-b", "Отделение Б", "77", "150", "", "", ""))
 
-	branches, err := s.Branches(ctx, []string{"branch-a", "branch-b"})
+	branches, err := s.Branches(ctx, []string{"branch-a", "branch-b"}, BranchFilter{RegionID: "77"})
 	if err != nil || len(branches) != 2 || branches[1].Area != "150" {
 		t.Fatalf("Branches = %+v, %v", branches, err)
 	}

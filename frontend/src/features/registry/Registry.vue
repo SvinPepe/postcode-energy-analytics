@@ -1,17 +1,50 @@
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import { api, apiBlob, branchPath, number } from '../../api'
 
 const props = defineProps(['branches', 'role'])
 defineEmits(['open'])
 
-const photoBranch = ref(props.branches[0]?.branch_id || ''),
+const region = ref(''),
+  type = ref(''),
+  branchID = ref(''),
+  card = ref(null),
+  cardHeading = ref(null),
+  cardError = ref(''),
   photos = ref([]),
   previews = ref({}),
   error = ref(''),
   busy = ref(false),
   resetStatus = ref('')
+
+const weekdays = [
+  'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье',
+]
+const regionLabel = (b) => b.region_name || `Регион ${b.region_id}`
+const regions = computed(() => {
+  const labels = new Map(props.branches.map((b) => [b.region_id, regionLabel(b)]))
+  return [...labels].sort(([a], [b]) => a.localeCompare(b))
+})
+const types = computed(() => {
+  const typed = props.branches.filter((b) => b.type_id)
+  const labels = new Map(typed.map((b) => [b.type_id, b.type_name || b.type_id]))
+  return [...labels].sort(([, a], [, b]) => a.localeCompare(b, 'ru'))
+})
+const visibleBranches = computed(() =>
+  props.branches.filter((b) =>
+    (!region.value || b.region_id === region.value) && (!type.value || b.type_id === type.value),
+  ),
+)
+const currentBranch = computed(() =>
+  visibleBranches.value.find((b) => b.branch_id === branchID.value),
+)
+
+async function openCard(id) {
+  branchID.value = id
+  await nextTick()
+  cardHeading.value?.focus()
+}
 
 const canEditPhotos = () =>
   ['admin', 'branch_manager', 'employee'].includes(props.role)
@@ -28,47 +61,58 @@ let loadSeq = 0
 async function loadPhotos() {
   const seq = ++loadSeq
   revokePreviews()
-  if (!photoBranch.value) {
-    photos.value = []
-    return
-  }
+  photos.value = []
   error.value = ''
-  const target = photoBranch.value
-  const list = await api(branchPath(target) + '/photos')
-  if (seq !== loadSeq) return
-  photos.value = list
-  const entries = await Promise.all(
-    list.map(async (p) => {
-      const blob = await apiBlob(branchPath(target) + '/photos/' + p.photo_id)
-      return [p.photo_id, URL.createObjectURL(blob)]
-    }),
-  )
-  if (seq !== loadSeq) {
-    for (const [, url] of entries) URL.revokeObjectURL(url)
-    return
+  const target = branchID.value
+  if (!target) return
+  try {
+    const list = await api(branchPath(target) + '/photos')
+    if (seq !== loadSeq) return
+    photos.value = list
+    await Promise.all(
+      list.map(async (p) => {
+        const blob = await apiBlob(branchPath(target) + '/photos/' + p.photo_id)
+        if (seq === loadSeq) previews.value[p.photo_id] = URL.createObjectURL(blob)
+      }),
+    )
+  } catch (e) {
+    if (seq === loadSeq) error.value = e.message
   }
-  previews.value = Object.fromEntries(entries)
 }
 
 watch(
-  () => props.branches,
+  visibleBranches,
   (list) => {
-    if (!list.some((b) => b.branch_id === photoBranch.value)) {
-      photoBranch.value = list[0]?.branch_id || ''
+    if (!list.some((b) => b.branch_id === branchID.value)) {
+      branchID.value = list[0]?.branch_id || ''
     }
   },
   { immediate: true },
 )
 
 watch(
-  photoBranch,
-  () => {
-    loadPhotos().catch((e) => (error.value = e.message))
+  branchID,
+  async (id, _, onCleanup) => {
+    let current = true
+    onCleanup(() => { current = false })
+    card.value = null
+    cardError.value = ''
+    loadPhotos()
+    if (!id) return
+    try {
+      const result = await api(branchPath(id))
+      if (current) card.value = result
+    } catch (e) {
+      if (current) cardError.value = e.message
+    }
   },
   { immediate: true },
 )
 
-onUnmounted(revokePreviews)
+onUnmounted(() => {
+  loadSeq++
+  revokePreviews()
+})
 async function resetDemo() {
   if (!confirm('Вернуть показания и заявки отделений А и Б к исходному примеру?')) return
   busy.value = true
@@ -83,68 +127,154 @@ async function resetDemo() {
 }
 
 async function upload(file) {
-  if (!file || !photoBranch.value) return
+  const target = branchID.value
+  if (!file || !target) return
   busy.value = true
   error.value = ''
   try {
     const form = new FormData()
     form.append('file', file)
-    await api(branchPath(photoBranch.value) + '/photos', {
+    await api(branchPath(target) + '/photos', {
       method: 'POST',
       body: form,
     })
-    await loadPhotos()
+    if (target === branchID.value) await loadPhotos()
   } catch (e) {
-    error.value = e.message
+    if (target === branchID.value) error.value = e.message
   } finally {
     busy.value = false
   }
 }
 
+function choosePhoto(event) {
+  upload(event.target.files[0])
+  event.target.value = ''
+}
+
 async function removePhoto(id) {
+  const target = branchID.value
   busy.value = true
   error.value = ''
   try {
-    await api(branchPath(photoBranch.value) + '/photos/' + id, {
+    await api(branchPath(target) + '/photos/' + id, {
       method: 'DELETE',
     })
-    await loadPhotos()
+    if (target === branchID.value) await loadPhotos()
   } catch (e) {
-    error.value = e.message
+    if (target === branchID.value) error.value = e.message
   } finally {
     busy.value = false
   }
 }
 </script>
 <template>
-  <div class="panel">
-    <h2>Доступные отделения</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Отделение</th>
-          <th>Регион</th>
-          <th>Площадь</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="b in branches" :key="b.branch_id">
-          <td>
-            <strong>{{ b.name }}</strong
-            ><small>{{ b.branch_id }}</small>
-          </td>
-          <td>{{ b.region_id }}</td>
-          <td>{{ number(b.area_m2) }} м²</td>
-          <td>
-            <button class="link" @click="$emit('open', b.branch_id)">
-              Открыть учёт →
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-if="!branches.length">Нет доступных отделений.</p>
+  <div class="registry-layout">
+    <section class="panel">
+      <h2>Доступные отделения</h2>
+      <div v-if="branches.length" class="registry-filters">
+        <label>Регион
+          <select v-model="region">
+            <option value="">Все регионы</option>
+            <option v-for="[id, name] in regions" :key="id" :value="id">{{ name }}</option>
+          </select>
+        </label>
+        <label>Тип объекта
+          <select v-model="type">
+            <option value="">Все типы</option>
+            <option v-for="[id, name] in types" :key="id" :value="id">{{ name }}</option>
+          </select>
+        </label>
+      </div>
+      <div v-if="visibleBranches.length" class="branch-list" tabindex="0" role="region" aria-label="Список отделений">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Отделение</th>
+              <th scope="col">Регион и тип</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="b in visibleBranches" :key="b.branch_id" :class="{ selected: b.branch_id === branchID }">
+              <td>
+                <button
+                  class="link branch-link"
+                  :aria-current="b.branch_id === branchID ? 'true' : undefined"
+                  @click="openCard(b.branch_id)"
+                >
+                  {{ b.name }}
+                </button>
+                <small>{{ b.branch_id }}</small>
+              </td>
+              <td>{{ regionLabel(b) }}<small v-if="b.type_name">{{ b.type_name }}</small></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else-if="branches.length" role="status">По этим фильтрам отделений нет.</p>
+      <p v-else>Нет доступных отделений.</p>
+    </section>
+    <section v-if="currentBranch" class="panel" aria-labelledby="branch-heading">
+      <small>{{ currentBranch.branch_id }} · {{ regionLabel(currentBranch) }}</small>
+      <div class="fields toolbar">
+        <h2 id="branch-heading" ref="cardHeading" tabindex="-1">{{ currentBranch.name }}</h2>
+        <button class="link" @click="$emit('open', branchID)">Открыть учёт →</button>
+      </div>
+      <p v-if="cardError" role="alert">{{ cardError }}</p>
+      <template v-else-if="card">
+        <dl class="branch-details">
+          <div class="branch-address"><dt>Адрес</dt><dd>{{ card.address || 'Нет данных' }}</dd></div>
+          <div><dt>Тип объекта</dt><dd>{{ card.type_name || 'Нет данных' }}</dd></div>
+          <div><dt>Этажность</dt><dd>{{ card.floors ?? 'Нет данных' }}</dd></div>
+          <div><dt>Площадь</dt><dd>{{ number(card.area_m2) }} м²</dd></div>
+          <div><dt>Категория потребителя</dt><dd>{{ card.consumer_category }}</dd></div>
+          <div><dt>НДС в тарифе</dt><dd>{{ card.includes_vat ? 'Включён' : 'Не включён' }}</dd></div>
+          <div><dt>Ответственный сотрудник</dt><dd>{{ card.employee_name || 'Нет данных' }}</dd></div>
+          <div><dt>Руководитель</dt><dd>{{ card.manager_name || 'Нет данных' }}</dd></div>
+        </dl>
+        <details open>
+          <summary>Режим работы</summary>
+          <dl v-if="card.opening_hours.length" class="opening-hours">
+            <div v-for="day in card.opening_hours" :key="day.iso_weekday">
+              <dt>{{ weekdays[day.iso_weekday - 1] }}</dt>
+              <dd>{{ day.opens_at ? `${day.opens_at}–${day.closes_at}` : 'Выходной' }}</dd>
+            </div>
+          </dl>
+          <p v-else>Режим работы не указан.</p>
+        </details>
+        <details>
+          <summary>Оборудование<span v-if="card.equipment.length"> · {{ card.equipment.length }}</span></summary>
+          <ul v-if="card.equipment.length" class="branch-equipment">
+            <li v-for="item in card.equipment" :key="item.equipment_id">
+              {{ item.label }}<small>{{ item.type_name }}<span v-if="!item.active"> · Неактивно</span></small>
+            </li>
+          </ul>
+          <p v-else>Сведения об оборудовании отсутствуют.</p>
+        </details>
+      </template>
+      <p v-else role="status">Загружается карточка…</p>
+      <details class="branch-photos">
+        <summary>Фотографии<span v-if="photos.length"> · {{ photos.length }}</span></summary>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <label v-if="canEditPhotos()">Загрузить фото (JPEG, PNG, WebP до 5 МБ)
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            :disabled="busy"
+            @change="choosePhoto"
+          />
+        </label>
+        <div v-if="photos.length" class="photos-grid">
+          <figure v-for="p in photos" :key="p.photo_id" class="photo-card">
+            <img v-if="previews[p.photo_id]" :src="previews[p.photo_id]" :alt="p.filename" />
+            <figcaption>
+              <small>{{ p.filename }}</small>
+              <button v-if="canEditPhotos()" class="link" :disabled="busy" @click="removePhoto(p.photo_id)">Удалить</button>
+            </figcaption>
+          </figure>
+        </div>
+        <p v-else-if="!error">Фотографии отделения пока не загружены.</p>
+      </details>
+    </section>
   </div>
   <div v-if="role === 'admin'" class="panel">
     <h2>Демонстрационный пример</h2>
@@ -160,50 +290,75 @@ async function removePhoto(id) {
     />
     <p role="status">{{ resetStatus }}</p>
   </div>
-  <div v-if="branches.length" class="panel">
-    <div class="fields toolbar">
-      <h2>Фотографии отделения</h2>
-      <label
-        >Отделение<select v-model="photoBranch">
-          <option v-for="b in branches" :key="b.branch_id" :value="b.branch_id">
-            {{ b.name }}
-          </option>
-        </select></label
-      >
-    </div>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <label v-if="canEditPhotos()"
-      >Загрузить фото (JPEG, PNG, WebP до 5 МБ)<input
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        :disabled="busy"
-        @change="
-          (e) => {
-            if (e.target.files[0]) upload(e.target.files[0])
-            e.target.value = ''
-          }
-        "
-    /></label>
-    <div v-if="photos.length" class="photos-grid">
-      <figure v-for="p in photos" :key="p.photo_id" class="photo-card">
-        <img
-          v-if="previews[p.photo_id]"
-          :src="previews[p.photo_id]"
-          :alt="p.filename"
-        />
-        <figcaption>
-          <small>{{ p.filename }}</small>
-          <button
-            v-if="canEditPhotos()"
-            class="link"
-            :disabled="busy"
-            @click="removePhoto(p.photo_id)"
-          >
-            Удалить
-          </button>
-        </figcaption>
-      </figure>
-    </div>
-    <p v-else>Фотографии отделения пока не загружены.</p>
-  </div>
 </template>
+
+<style scoped>
+.registry-layout, .registry-filters, .branch-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.registry-layout {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+}
+.registry-filters {
+  gap: 12px;
+}
+.branch-list {
+  max-height: 34rem;
+  overflow: auto;
+}
+.branch-list thead {
+  position: sticky;
+  top: 0;
+  background: white;
+}
+.branch-list .selected {
+  background: #f2f8ed;
+}
+.branch-link {
+  padding: 0;
+  text-align: left;
+  font-weight: 650;
+}
+.branch-details {
+  gap: 12px 18px;
+  margin: 16px 0;
+}
+.branch-address {
+  grid-column: 1 / -1;
+}
+.branch-details dt {
+  font-size: 13px;
+  color: #4d6b5c;
+}
+dd {
+  margin: 0;
+}
+.opening-hours div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0;
+}
+.branch-equipment {
+  padding-inline-start: 20px;
+}
+.branch-equipment li + li {
+  margin-top: 6px;
+}
+.branch-photos {
+  border-top: 1px solid #e3e9e2;
+  padding-top: 14px;
+}
+@media (max-width: 780px) {
+  .registry-layout {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .branch-list {
+    max-height: 18rem;
+  }
+}
+</style>

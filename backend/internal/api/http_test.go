@@ -45,22 +45,23 @@ func (f *fakeRegistry) Actor(_ context.Context, id string) (registry.Actor, erro
 	return a, nil
 }
 
-func (f *fakeRegistry) Branch(_ context.Context, id string) (registry.Branch, error) {
+func (f *fakeRegistry) Branch(_ context.Context, id string) (registry.BranchCard, error) {
 	b, ok := f.branches[id]
 	if !ok {
-		return registry.Branch{}, sql.ErrNoRows
+		return registry.BranchCard{}, sql.ErrNoRows
 	}
-	return b, nil
+	return registry.BranchCard{Branch: b}, nil
 }
 
 func (f *fakeRegistry) Catalog(_ context.Context) (registry.Catalog, error) {
 	return registry.Catalog{Resources: []registry.Resource{{ID: "water", Name: "Питьевая вода", Unit: "м³", UnitLabel: "м³"}}}, nil
 }
 
-func (f *fakeRegistry) Branches(_ context.Context, ids []string) ([]registry.Branch, error) {
+func (f *fakeRegistry) Branches(_ context.Context, ids []string, filter registry.BranchFilter) ([]registry.Branch, error) {
 	res := make([]registry.Branch, 0, len(ids))
 	for _, id := range ids {
-		if b, ok := f.branches[id]; ok {
+		if b, ok := f.branches[id]; ok &&
+			(filter.RegionID == "" || b.Region == filter.RegionID) && (filter.TypeID == "" || b.TypeID == filter.TypeID) {
 			res = append(res, b)
 		}
 	}
