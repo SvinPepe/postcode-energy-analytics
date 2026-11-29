@@ -15,6 +15,12 @@ assert.equal(cents(aOct.cost_rub) - cents(aSep.cost_rub), 5292)
 assert.equal(bOct.quantity, '28')
 const [alert] = response('alerts', await example('alerts'))
 assert.equal(alert.calculation_id, bOct.calculation_id)
+const recommendation = await example('alert-recommendation')
+request('alertRecommendation', {})
+request('alertRecommendation', recommendation.request)
+assert.equal(response('alertRecommendation', recommendation.llm).source, 'llm')
+assert.equal(response('alertRecommendation', recommendation.rules).source, 'rules')
+assert.equal(recommendation.rules.answer, alert.recommendation)
 assert.deepEqual(
   alert.signals.map((s) => s.expected_quantity),
   ['20', '23'],
