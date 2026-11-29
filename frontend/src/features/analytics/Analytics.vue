@@ -11,6 +11,7 @@ import {
   resourceTitle,
   money,
   number,
+  noMetersMessage,
 } from '../../api'
 
 const props = defineProps(['branch', 'role'])
@@ -22,6 +23,17 @@ const period = ref('2026-10'),
   loaded = ref(false),
   busy = ref(false)
 const url = branchPath(props.branch)
+const queueTitles = {
+  check_consumption: 'Проверить потребление',
+  clarify_data: 'Уточнить данные',
+  insufficient_data: 'Недостаточно данных',
+}
+const moneyStatusTitles = {
+  incomplete_quantity: 'требуется уточнение показаний',
+  tariff_boundary: 'нет единого тарифа за период',
+  no_comparable_rate: 'нет единого тарифа за период',
+  missing_tariff: 'нет тарифа за период',
+}
 
 const costDelta = computed(() => {
   if (
@@ -34,7 +46,11 @@ const costDelta = computed(() => {
 })
 
 const tariffGrowthExplained = computed(() => {
-  if (cards.value.length || series.value.length < 2) return false
+  if (
+    cards.value.some((c) => c.queue !== 'insufficient_data') ||
+    series.value.length < 2
+  )
+    return false
   const [prev, curr] = series.value
   if (
     prev.quantity === null ||
@@ -69,7 +85,9 @@ async function load() {
   loaded.value = true
 }
 
-onMounted(() => load().catch((e) => (error.value = e.message)))
+const fail = (e) =>
+  (error.value = e.status === 404 ? noMetersMessage() : e.message)
+onMounted(() => load().catch(fail))
 
 async function request(card) {
   busy.value = true
@@ -102,7 +120,7 @@ async function request(card) {
         >Месяц<input
           type="month"
           v-model="period"
-          @change="load().catch((e) => (error = e.message))"
+          @change="load().catch(fail)"
       /></label>
     </div>
     <div class="metrics">
@@ -127,18 +145,17 @@ async function request(card) {
     <p v-if="!cards.length">Запрос проверки по этому периоду не требуется.</p>
   </div>
   <article v-for="card in cards" :key="card.alert_id" class="panel">
-    <small>{{
-      card.queue === 'check_consumption'
-        ? 'Проверить потребление'
-        : 'Уточнить данные'
-    }}</small>
+    <small>{{ queueTitles[card.queue] || card.queue }}</small>
     <h2>{{ card.recommendation }}</h2>
-    <p v-if="card.priority_rub !== null">
-      Денежный приоритет <b>{{ money(card.priority_rub) }}</b>
-    </p>
-    <p v-else>
-      Денежный приоритет: <b>требуется уточнение показаний</b>
-    </p>
+    <template v-if="card.queue !== 'insufficient_data'">
+      <p v-if="card.priority_rub !== null">
+        Денежный приоритет <b>{{ money(card.priority_rub) }}</b>
+      </p>
+      <p v-else>
+        Денежный приоритет:
+        <b>{{ moneyStatusTitles[card.money_status] || moneyStatusTitles.incomplete_quantity }}</b>
+      </p>
+    </template>
     <table v-if="card.signals.length">
       <thead>
         <tr>

@@ -65,6 +65,7 @@ type Repository interface {
 	Actor(context.Context, string) (Actor, error)
 	Branch(context.Context, string) (Branch, error)
 	Branches(context.Context, []string) ([]Branch, error)
+	Catalog(context.Context) (Catalog, error)
 	ListPhotos(context.Context, string) ([]Photo, error)
 	SavePhoto(context.Context, string, string, []byte) (Photo, error)
 	GetPhoto(context.Context, string, string) (Photo, []byte, error)
@@ -268,6 +269,7 @@ const (
 	Request    Action = "request"
 	Assign     Action = "assign"
 	PhotoWrite Action = "photo_write"
+	ResetDemo  Action = "reset_demo"
 )
 
 func (a Actor) Allows(action Action, branch string) bool {
@@ -285,6 +287,9 @@ func (a Actor) Allows(action Action, branch string) bool {
 		return a.Role == "operations"
 	case PhotoWrite:
 		return a.Role == "admin" || a.Role == "branch_manager" || a.Role == "employee"
+	case ResetDemo:
+		// An archive admin is scoped to listed branches and cannot see А and Б.
+		return a.Role == "admin" && !a.archiveScope
 	}
 	return false
 }

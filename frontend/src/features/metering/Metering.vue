@@ -10,6 +10,7 @@ import {
   resourceTitle,
   number,
   money,
+  noMetersMessage,
 } from '../../api'
 
 const props = defineProps(['branch', 'role'])
@@ -40,7 +41,9 @@ async function load() {
   }
 }
 
-onMounted(() => load().catch((e) => (error.value = e.message)))
+const fail = (e) =>
+  (error.value = e.status === 404 ? noMetersMessage() : e.message)
+onMounted(() => load().catch(fail))
 
 async function save(file) {
   busy.value = true
@@ -85,7 +88,7 @@ async function save(file) {
         >Расчётный месяц<input
           type="month"
           v-model="period"
-          @change="load().catch((e) => (error = e.message))"
+          @change="load().catch(fail)"
       /></label>
     </div>
     <table>

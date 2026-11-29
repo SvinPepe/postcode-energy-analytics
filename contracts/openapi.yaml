@@ -97,6 +97,155 @@ paths:
           $ref: "#/components/responses/Error403"
         "404":
           $ref: "#/components/responses/Error404"
+  /catalog:
+    get:
+      operationId: catalog
+      summary: Справочники для фильтров и форм
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Catalog"
+        "401":
+          $ref: "#/components/responses/Error401"
+  /usage:
+    get:
+      operationId: networkUsage
+      summary: Сохранённые итоги месяца по всем доступным отделениям
+      parameters:
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MonthlyUsage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+  /alerts:
+    get:
+      operationId: networkAlerts
+      summary: Карточки всех доступных отделений. Сначала проверки по убыванию приоритета, затем уточнения и неоценённые
+      parameters:
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+  /works:
+    get:
+      operationId: networkWorks
+      summary: Журнал заявок по всем доступным отделениям
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Work"
+        "401":
+          $ref: "#/components/responses/Error401"
+  /demo/reset:
+    post:
+      operationId: resetDemo
+      summary: Вернуть показания и заявки отделений А и Б к исходному примеру (администратор)
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+  /branches/{branch}/usage:
+    get:
+      operationId: branchUsage
+      summary: Сохранённые итоги отделения за месяцы from..to включительно
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      responses:
+        "200":
+          description: Успешный результат
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MonthlyUsage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
   /branches/{branch}/photos:
     get:
       operationId: listPhotos
@@ -266,6 +415,8 @@ paths:
           $ref: "#/components/responses/Error403"
         "404":
           $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
   /branches/{branch}/readings/import:
     post:
       operationId: importReadings
@@ -538,7 +689,9 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Error409:
-      description: Существующий замер имеет другое значение. Файл отклонён целиком.
+      description: >-
+        Существующий замер имеет другое значение или накопительное значение меньше предыдущего
+        (больше следующего) замера того же прибора. Запрос или файл отклонён целиком.
       content:
         application/json:
           schema:
@@ -637,6 +790,154 @@ components:
         area_m2:
           type: string
           pattern: ^[0-9]+(\.[0-9]+)?$
+    FieldDefinition:
+      type: object
+      additionalProperties: false
+      required:
+        - field_id
+        - label
+        - value_type
+      properties:
+        field_id:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        value_type:
+          type: string
+          enum:
+            - text
+            - number
+            - date
+            - boolean
+    Option:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+    Resource:
+      type: object
+      additionalProperties: false
+      required:
+        - resource_id
+        - name
+        - unit
+        - unit_label
+        - reading_step
+      properties:
+        resource_id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        unit:
+          type: string
+          minLength: 1
+        unit_label:
+          type: string
+          minLength: 1
+        reading_step:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+    Catalog:
+      type: object
+      additionalProperties: false
+      required:
+        - regions
+        - branch_types
+        - resources
+        - equipment_types
+        - work_types
+        - custom_fields
+      properties:
+        regions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        branch_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        resources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Resource"
+        equipment_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        work_types:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        custom_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldDefinition"
+    MonthlyUsage:
+      type: object
+      additionalProperties: false
+      description: Итог месяца, сохранённый при записи показаний. Детализация по приборам — в /calculation.
+      required:
+        - branch_id
+        - resource_id
+        - period
+        - unit
+        - quantity
+        - cost_rub
+        - coverage
+        - cost_status
+        - calculation_id
+        - area_m2
+        - quantity_per_m2
+      properties:
+        branch_id:
+          type: string
+          minLength: 1
+        resource_id:
+          type: string
+          minLength: 1
+        period:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        unit:
+          type: string
+          minLength: 1
+        quantity:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+(\.[0-9]+)?$
+            - type: "null"
+        cost_rub:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+\.[0-9]{2}$
+            - type: "null"
+        coverage:
+          $ref: "#/components/schemas/Coverage"
+        cost_status:
+          $ref: "#/components/schemas/CostStatus"
+        calculation_id:
+          type: string
+          minLength: 1
+        area_m2:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]+)?$
+        quantity_per_m2:
+          anyOf:
+            - type: string
+              pattern: ^[0-9]+(\.[0-9]+)?$
+            - type: "null"
     Reading:
       type: object
       additionalProperties: false
@@ -903,9 +1204,14 @@ components:
             $ref: "#/components/schemas/Signal"
         queue:
           type: string
+          description: >-
+            check_consumption и clarify_data — результаты сравнения. insufficient_data означает, что
+            для периода нет пригодной истории и группы похожих отделений; сигналов и приоритета нет.
+            Пустой список карточек означает, что сравнение выполнено и превышения нет.
           enum:
             - check_consumption
             - clarify_data
+            - insufficient_data
         priority_rub:
           anyOf:
             - type: string

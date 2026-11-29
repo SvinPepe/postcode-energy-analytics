@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"sort"
@@ -79,7 +80,42 @@ func normalizeBatch(input []Reading) ([]Reading, error) {
 	return unique, nil
 }
 
-func (s Store) Record(ctx context.Context, branch string, input []Reading, replace bool) (ImportResult, error) {
+const (
+	previousReading = "SELECT reading_date::text,value::text FROM readings WHERE meter_id=$1 AND reading_date<$2 ORDER BY reading_date DESC LIMIT 1"
+	nextReading     = "SELECT reading_date::text,value::text FROM readings WHERE meter_id=$1 AND reading_date>$2 ORDER BY reading_date LIMIT 1"
+)
+
+// checkOrder keeps cumulative readings non-decreasing around the new value.
+// Meter replacement or reset needs its own flow instead of a silent drop.
+func checkOrder(ctx context.Context, tx *sql.Tx, meter, date, value string) error {
+	v, err := decimal.NewFromString(value)
+	if err != nil {
+		return ErrInvalid
+	}
+	for _, q := range []string{previousReading, nextReading} {
+		var day, raw string
+		err := tx.QueryRowContext(ctx, q, meter, date).Scan(&day, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		neighbor, err := decimal.NewFromString(raw)
+		if err != nil {
+			return err
+		}
+		if (q == previousReading && v.LessThan(neighbor)) || (q == nextReading && v.GreaterThan(neighbor)) {
+			return fmt.Errorf("%w: на %s записано %s, введено %s", ErrOrder, day, raw, value)
+		}
+	}
+	return nil
+}
+
+// Record stores readings atomically, writes one revision per inserted or
+// changed value and refreshes the stored months those readings bound.
+// author is the FastSchema user ID; empty means a system import.
+func (s Store) Record(ctx context.Context, author, branch string, input []Reading, replace bool) (ImportResult, error) {
 	var result ImportResult
 	records, err := normalizeBatch(input)
 	if err != nil {
@@ -90,9 +126,10 @@ func (s Store) Record(ctx context.Context, branch string, input []Reading, repla
 		return result, err
 	}
 	defer tx.Rollback()
+	var changed []Key
 	for _, r := range records {
-		var meter, unit string
-		err = tx.QueryRowContext(ctx, "SELECT meter_id,unit FROM meters WHERE branch_id=$1 AND meter_id=$2 FOR UPDATE", branch, r.MeterID).Scan(&meter, &unit)
+		var meter, unit, resource string
+		err = tx.QueryRowContext(ctx, "SELECT meter_id,unit,resource_id FROM meters WHERE branch_id=$1 AND meter_id=$2 FOR UPDATE", branch, r.MeterID).Scan(&meter, &unit, &resource)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, ErrInvalid
 		}
@@ -102,25 +139,48 @@ func (s Store) Record(ctx context.Context, branch string, input []Reading, repla
 		if r.importUnit != "" && unit != r.importUnit {
 			return result, ErrInvalid
 		}
+		var old sql.NullString
 		var same bool
-		err = tx.QueryRowContext(ctx, "SELECT value=$3::numeric FROM readings WHERE meter_id=$1 AND reading_date=$2", meter, r.Date, r.Value).Scan(&same)
+		err = tx.QueryRowContext(ctx, "SELECT value::text,value=$3::numeric FROM readings WHERE meter_id=$1 AND reading_date=$2", meter, r.Date, r.Value).Scan(&old, &same)
+		exists := err == nil
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			_, err = tx.ExecContext(ctx, "INSERT INTO readings VALUES ($1,$2,$3)", meter, r.Date, r.Value)
-			result.Inserted++
 		case err != nil:
 			return result, err
 		case same:
 			result.Unchanged++
-		case replace:
+			continue
+		case !replace:
+			return result, ErrConflict
+		}
+		if err := checkOrder(ctx, tx, meter, r.Date, r.Value); err != nil {
+			return result, err
+		}
+		if exists {
 			_, err = tx.ExecContext(ctx, "UPDATE readings SET value=$3 WHERE meter_id=$1 AND reading_date=$2", meter, r.Date, r.Value)
 			result.Updated++
-		default:
-			return result, ErrConflict
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO readings VALUES ($1,$2,$3)", meter, r.Date, r.Value)
+			result.Inserted++
 		}
 		if err != nil {
 			return result, err
 		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO reading_revisions(meter_id,reading_date,old_value,new_value,changed_by) VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid)",
+			meter, r.Date, old, r.Value, author)
+		if err != nil {
+			return result, err
+		}
+		periods, err := affectedPeriods(r.Date)
+		if err != nil {
+			return result, err
+		}
+		for _, p := range periods {
+			changed = append(changed, Key{BranchID: branch, ResourceID: resource, Period: p})
+		}
+	}
+	if err := refresh(ctx, tx, changed); err != nil {
+		return result, err
 	}
 	return result, tx.Commit()
 }

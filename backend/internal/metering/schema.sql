@@ -22,3 +22,26 @@ CREATE TABLE IF NOT EXISTS tariffs (
     rate numeric NOT NULL CHECK (rate >= 0),
     source text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reading_revisions (
+    revision_id bigserial PRIMARY KEY,
+    meter_id text NOT NULL REFERENCES meters,
+    reading_date date NOT NULL,
+    old_value numeric,
+    new_value numeric NOT NULL,
+    changed_by uuid,
+    changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS monthly_usage (
+    branch_id text NOT NULL REFERENCES branches,
+    resource_id text NOT NULL,
+    period text NOT NULL CHECK (period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    unit text NOT NULL,
+    quantity numeric,
+    cost_rub numeric,
+    coverage text NOT NULL,
+    cost_status text NOT NULL,
+    calculation_id text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (branch_id, resource_id, period)
+);
+CREATE INDEX IF NOT EXISTS monthly_usage_period ON monthly_usage (resource_id, period);

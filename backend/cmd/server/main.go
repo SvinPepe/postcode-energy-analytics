@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	fsio "io/fs"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,6 +27,7 @@ import (
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/api"
 	"postcode.energy/backend/internal/metering"
+	"postcode.energy/backend/internal/migrate"
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
 )
@@ -93,6 +97,9 @@ func run() error {
 	if err = bootstrap(ctx, app.DB(), seed, &archive.Reader); err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
+	if err = prepare(ctx, pool); err != nil {
+		return fmt.Errorf("migrations: %w", err)
+	}
 	auth, err := app.HTTPAdaptor()
 	if err != nil {
 		return err
@@ -102,7 +109,7 @@ func run() error {
 	usage := metering.Store{DB: pool}
 	insights := analytics.Service{Usage: usage, Benchmarks: reference}
 	works := operations.Service{DB: pool, Insights: insights}
-	server := api.Server{Auth: tokenAuth{key: app.Key()}, Registry: reg, Usage: usage, Insights: insights, Works: works}
+	server := api.Server{Auth: tokenAuth{key: app.Key()}, Registry: reg, Usage: usage, Insights: insights, Works: works, Demo: demo{db: pool, seed: seed}}
 
 	mux := http.NewServeMux()
 	server.Routes(mux)
@@ -119,10 +126,9 @@ func run() error {
 		}
 		fmt.Fprintln(w, "ok")
 	})
-	mux.Handle("/api/", http.NotFoundHandler())
-	mux.Handle("/", http.FileServer(http.Dir(env("WEB_DIR", "../frontend/dist"))))
+	mux.Handle("/", staticFiles(env("WEB_DIR", "../frontend/dist")))
 
-	srv := http.Server{Addr: ":" + env("PORT", "8080"), Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second}
+	srv := http.Server{Addr: ":" + env("PORT", "8080"), Handler: secure(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second}
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("PostCode Energy listening on %s", srv.Addr)
@@ -140,6 +146,83 @@ func run() error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// PrimeVue injects its theme as <style> elements, so inline styles stay allowed.
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// staticFiles serves the built UI without directory listings.
+func staticFiles(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// prepare runs after bootstrap on the application pool: module migrations,
+// then a rebuild of the stored months from the seeded and imported data.
+// It takes the same advisory lock, so parallel starts apply each step once.
+func prepare(ctx context.Context, pool *sql.DB) error {
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(763215)"); err != nil {
+		return err
+	}
+	if err := migrate.Apply(ctx, tx, slices.Concat(metering.Migrations, operations.Migrations)); err != nil {
+		return err
+	}
+	if err := metering.RefreshAll(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// demo restores branches А and Б to the seed for the next reviewer: their
+// readings, work orders and stored months. Reading revisions are kept.
+type demo struct {
+	db   *sql.DB
+	seed []byte
+}
+
+func (d demo) Reset(ctx context.Context) error {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		"SELECT pg_advisory_xact_lock(763215)",
+		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b')",
+		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b'))",
+		string(d.seed),
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	if err := metering.RefreshAll(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.FS) error {
