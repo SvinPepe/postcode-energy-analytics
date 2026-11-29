@@ -121,6 +121,192 @@ paths:
                 $ref: "#/components/schemas/Catalog"
         "401":
           $ref: "#/components/responses/Error401"
+  /admin/users:
+    get:
+      operationId: adminUsers
+      summary: Учётные записи и их текущие права для системного администратора
+      responses:
+        "200":
+          description: Обычные и архивные аккаунты, включая аккаунты с отключённым входом
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminUser"
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+  /admin/users/{user}/branch-access:
+    put:
+      operationId: adminSetBranchAccess
+      summary: Заменить список доступных отделений
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BranchAccessInput"
+      responses:
+        "200":
+          description: Обновлённые права учётной записи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/branches:
+    post:
+      operationId: adminCreateBranch
+      summary: Создать карточку отделения
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminBranch"
+      responses:
+        "201": { $ref: "#/components/responses/AdminBranch" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/branches/{branch}:
+    get:
+      operationId: adminBranch
+      summary: Получить карточку и идентификаторы ответственных для редактирования
+      parameters:
+        - $ref: "#/components/parameters/AdminBranchPath"
+      responses:
+        "200": { $ref: "#/components/responses/AdminBranch" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+    put:
+      operationId: adminUpdateBranch
+      summary: Сохранить карточку отделения
+      parameters:
+        - $ref: "#/components/parameters/AdminBranchPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminBranchInput"
+      responses:
+        "200": { $ref: "#/components/responses/AdminBranch" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/catalog/{kind}:
+    post:
+      operationId: adminCreateCatalogEntry
+      summary: Добавить запись в справочник
+      parameters:
+        - $ref: "#/components/parameters/AdminCatalogKind"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCatalogCreateInput"
+      responses:
+        "201": { $ref: "#/components/responses/AdminCatalog" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/catalog/{kind}/{id}:
+    put:
+      operationId: adminUpdateCatalogEntry
+      summary: Сохранить запись справочника
+      parameters:
+        - $ref: "#/components/parameters/AdminCatalogKind"
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/AdminCode" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCatalogInput"
+      responses:
+        "200": { $ref: "#/components/responses/AdminCatalog" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/tariffs:
+    get:
+      operationId: adminTariffs
+      summary: Список тарифов для системного администратора
+      responses:
+        "200":
+          description: Тарифы с регионом, ресурсом и единицей измерения
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminTariff" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+    post:
+      operationId: adminCreateTariff
+      summary: Создать тариф
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminTariffCreateInput"
+      responses:
+        "201": { $ref: "#/components/responses/AdminTariff" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /admin/tariffs/{tariff}:
+    put:
+      operationId: adminUpdateTariff
+      summary: Сохранить тариф и пересчитать затронутые месяцы
+      parameters:
+        - name: tariff
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/AdminCode" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminTariffInput"
+      responses:
+        "200": { $ref: "#/components/responses/AdminTariff" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
   /usage:
     get:
       operationId: networkUsage
@@ -674,7 +860,40 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    AdminBranchPath:
+      name: branch
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/AdminCode" }
+    AdminCatalogKind:
+      name: kind
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [branch_types, equipment_types, resources, work_types]
   responses:
+    AdminBranch:
+      description: Сохранённая карточка для редактирования
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AdminBranch" }
+    AdminCatalog:
+      description: Справочники после сохранения
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Catalog" }
+    AdminTariff:
+      description: Сохранённый тариф с единицей измерения из справочника ресурсов
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AdminTariff" }
+    AdminConflict:
+      description: Код занят, тарифные интервалы пересекаются или запись защищена от изменения указанного поля
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Error400:
       description: Некорректные поля
       content:
@@ -754,7 +973,16 @@ components:
               format: date-time
     Actor:
       type: object
-      additionalProperties: false
+      allOf:
+        - $ref: "#/components/schemas/ActorFields"
+        - required: [can_administer]
+          properties:
+            can_administer:
+              type: boolean
+              description: Доступ к административным маршрутам системного администратора.
+      unevaluatedProperties: false
+    ActorFields:
+      type: object
       required:
         - user_id
         - login
@@ -780,6 +1008,149 @@ components:
           items:
             type: string
             minLength: 1
+    AdminUser:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/ActorFields"
+        - required: [display_name, active, access_editable]
+          properties:
+            display_name: { type: string, minLength: 1 }
+            active: { type: boolean }
+            region_id: { type: string, minLength: 1 }
+            access_editable: { type: boolean }
+      unevaluatedProperties: false
+    BranchAccessInput:
+      type: object
+      additionalProperties: false
+      required: [branch_ids]
+      properties:
+        branch_ids:
+          type: array
+          uniqueItems: true
+          description: Полный список доступных ОПС. Пустой список отзывает весь доступ.
+          items: { $ref: "#/components/schemas/AdminCode" }
+    AdminCode:
+      type: string
+      pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$'
+    AdminBranchInput:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminBranchFields"
+      unevaluatedProperties: false
+    AdminBranch:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminBranchFields"
+        - required: [branch_id]
+          properties:
+            branch_id: { $ref: "#/components/schemas/AdminCode" }
+      unevaluatedProperties: false
+    AdminBranchFields:
+      type: object
+      required: [name, region_id, area_m2, consumer_category, includes_vat]
+      properties:
+        name: { type: string, minLength: 1 }
+        region_id: { $ref: "#/components/schemas/AdminCode" }
+        area_m2:
+          type: string
+          maxLength: 64
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+          description: Положительная площадь в квадратных метрах.
+        type_id: { type: string }
+        address: { type: string }
+        floors: { type: [integer, 'null'], minimum: 1, maximum: 2147483647 }
+        employee_user_id: { type: [string, 'null'], format: uuid }
+        manager_user_id: { type: [string, 'null'], format: uuid }
+        consumer_category: { type: string, minLength: 1 }
+        includes_vat: { type: boolean }
+        opening_hours:
+          type: array
+          maxItems: 7
+          description: Записать график указанных дней недели. Выходные обозначаются двумя null.
+          items: { $ref: "#/components/schemas/OpeningHour" }
+        equipment:
+          type: array
+          description: Добавить или обновить оборудование по коду. Для вывода из эксплуатации установите active в false.
+          items: { $ref: "#/components/schemas/AdminEquipment" }
+    AdminEquipment:
+      type: object
+      additionalProperties: false
+      required: [equipment_id, equipment_type, label, active]
+      properties:
+        equipment_id: { $ref: "#/components/schemas/AdminCode" }
+        equipment_type: { $ref: "#/components/schemas/AdminCode" }
+        label: { type: string, minLength: 1 }
+        active: { type: boolean }
+    AdminCatalogInput:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminCatalogFields"
+      unevaluatedProperties: false
+    AdminCatalogCreateInput:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminCatalogFields"
+        - required: [id]
+          properties:
+            id: { $ref: "#/components/schemas/AdminCode" }
+      unevaluatedProperties: false
+    AdminCatalogFields:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        unit:
+          type: string
+          minLength: 1
+          description: Обязательна при создании ресурса. При редактировании можно передать принятую единицу.
+        unit_label:
+          type: string
+          minLength: 1
+          description: Обязательна для ресурсов.
+        reading_step:
+          type: string
+          maxLength: 64
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+          description: Положительное десятичное значение, обязательное для ресурсов.
+    AdminTariffInput:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminTariffFields"
+      unevaluatedProperties: false
+    AdminTariffCreateInput:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminTariffFields"
+        - required: [tariff_id]
+          properties:
+            tariff_id: { $ref: "#/components/schemas/AdminCode" }
+      unevaluatedProperties: false
+    AdminTariff:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdminTariffFields"
+        - required: [tariff_id, unit]
+          properties:
+            tariff_id: { $ref: "#/components/schemas/AdminCode" }
+            unit: { type: string, minLength: 1 }
+      unevaluatedProperties: false
+    AdminTariffFields:
+      type: object
+      required: [region_id, resource_id, consumer_category, includes_vat, valid_from, valid_until, rate_rub_per_unit, source]
+      properties:
+        region_id: { $ref: "#/components/schemas/AdminCode" }
+        resource_id: { $ref: "#/components/schemas/AdminCode" }
+        consumer_category: { type: string, minLength: 1 }
+        includes_vat: { type: boolean }
+        valid_from: { type: string, format: date }
+        valid_until:
+          type: string
+          format: date
+          description: Первый день после окончания действия тарифа.
+        rate_rub_per_unit:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+        source: { type: string, minLength: 1 }
     Branch:
       type: object
       allOf:

@@ -14,6 +14,10 @@ import (
 
 type Step struct{ ID, SQL string }
 
+// WriteLock serializes bootstrap, demo resets and changes to data used by the
+// stored monthly calculations.
+const WriteLock = "SELECT pg_advisory_xact_lock(763215)"
+
 // MustLoad reads migrations/*.sql from an embedded module directory in name order.
 func MustLoad(module string, files fs.FS) []Step {
 	names, err := fs.Glob(files, "migrations/*.sql")

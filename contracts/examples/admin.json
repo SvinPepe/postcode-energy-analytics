@@ -1,0 +1,48 @@
+{
+  "branch": {
+    "branch_id": "issue3-test-ops",
+    "name": "Проверочное отделение",
+    "region_id": "77",
+    "area_m2": "121.5",
+    "type_id": "issue3-type",
+    "address": "Москва, Демо-проезд, дом 1",
+    "floors": 2,
+    "employee_user_id": "00000000-0000-4000-8000-000000000001",
+    "manager_user_id": "00000000-0000-4000-8000-000000000002",
+    "consumer_category": "Прочие потребители",
+    "includes_vat": false,
+    "opening_hours": [
+      {"iso_weekday": 1, "opens_at": "09:00", "closes_at": "24:00"},
+      {"iso_weekday": 7, "opens_at": null, "closes_at": null}
+    ],
+    "equipment": [
+      {"equipment_id": "issue3-test-equipment", "equipment_type": "issue3-equipment", "label": "Освещение", "active": true}
+    ]
+  },
+  "user": {
+    "user_id": "00000000-0000-4000-8000-000000000001",
+    "login": "employee",
+    "role": "employee",
+    "branch_ids": ["issue3-test-ops"],
+    "display_name": "employee",
+    "active": true,
+    "access_editable": true
+  },
+  "catalog": {
+    "branch_types": {"id": "issue3-type", "name": "Тестовый тип ОПС"},
+    "equipment_types": {"id": "issue3-equipment", "name": "Тестовый тип оборудования"},
+    "resources": {"id": "ISSUE3_RESOURCE", "name": "Тестовый ресурс", "unit": "л", "unit_label": "литр", "reading_step": "0.1"},
+    "work_types": {"id": "issue3-work", "name": "Тестовая работа"}
+  },
+  "tariff": {
+    "tariff_id": "issue3-test-water",
+    "region_id": "77",
+    "resource_id": "water",
+    "consumer_category": "Прочие потребители",
+    "includes_vat": false,
+    "valid_from": "2027-01-01",
+    "valid_until": "2027-07-01",
+    "rate_rub_per_unit": "61.00000001",
+    "source": "Проверочный тариф"
+  }
+}

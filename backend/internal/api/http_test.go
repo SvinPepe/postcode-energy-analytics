@@ -201,11 +201,103 @@ func (fakeWorks) Assign(_ context.Context, branch, id, assignee, due string) (op
 	return operations.Work{ID: id, BranchID: branch, Status: "assigned", Assignee: &assignee, DueDate: &due}, nil
 }
 
+type fakeAdmin struct {
+	users    []registry.AdminUser
+	branches map[string]registry.AdminBranch
+}
+
+func (f *fakeAdmin) AdminUsers(context.Context) ([]registry.AdminUser, error) {
+	return f.users, nil
+}
+
+func (f *fakeAdmin) SetBranchAccess(_ context.Context, user string, branches []string) (registry.AdminUser, error) {
+	if branches == nil {
+		return registry.AdminUser{}, registry.ErrInvalid
+	}
+	for i, u := range f.users {
+		if u.UserID != user {
+			continue
+		}
+		if !u.AccessEditable {
+			return registry.AdminUser{}, fmt.Errorf("%w: system admin", registry.ErrConflict)
+		}
+		u.BranchIDs = branches
+		f.users[i] = u
+		return u, nil
+	}
+	return registry.AdminUser{}, sql.ErrNoRows
+}
+
+func (f *fakeAdmin) AdminBranch(_ context.Context, id string) (registry.AdminBranch, error) {
+	b, ok := f.branches[id]
+	if !ok {
+		return registry.AdminBranch{}, sql.ErrNoRows
+	}
+	return b, nil
+}
+
+func (f *fakeAdmin) SaveBranch(_ context.Context, id string, input registry.BranchInput, create bool) (registry.AdminBranch, error) {
+	if id == "" || input.Name == "" || input.IncludesVAT == nil {
+		return registry.AdminBranch{}, registry.ErrInvalid
+	}
+	if _, exists := f.branches[id]; create && exists {
+		return registry.AdminBranch{}, fmt.Errorf("%w: duplicate", registry.ErrConflict)
+	} else if !create && !exists {
+		return registry.AdminBranch{}, sql.ErrNoRows
+	}
+	saved := registry.AdminBranch{ID: id, BranchInput: input}
+	f.branches[id] = saved
+	return saved, nil
+}
+
+func (f *fakeAdmin) SaveCatalogEntry(_ context.Context, kind, id string, input registry.CatalogInput, create bool) (registry.Catalog, error) {
+	if kind != "resources" && kind != "branch_types" && kind != "equipment_types" && kind != "work_types" {
+		return registry.Catalog{}, registry.ErrInvalid
+	}
+	if !create && id == "water" && input.Unit != "" && input.Unit != "м³" {
+		return registry.Catalog{}, fmt.Errorf("%w: unit immutable", registry.ErrConflict)
+	}
+	if !create && id == "missing" {
+		return registry.Catalog{}, sql.ErrNoRows
+	}
+	return registry.Catalog{Resources: []registry.Resource{{ID: id, Name: input.Name, Unit: "м³", UnitLabel: input.UnitLabel, ReadingStep: input.ReadingStep}}}, nil
+}
+
+type fakeTariffs struct {
+	tariffs map[string]metering.AdminTariff
+}
+
+func (f *fakeTariffs) AdminTariffs(context.Context) ([]metering.AdminTariff, error) {
+	list := make([]metering.AdminTariff, 0, len(f.tariffs))
+	for _, t := range f.tariffs {
+		list = append(list, t)
+	}
+	return list, nil
+}
+
+func (f *fakeTariffs) SaveTariff(_ context.Context, id string, input metering.TariffInput, create bool) (metering.AdminTariff, error) {
+	if id == "" || input.IncludesVAT == nil || input.Source == "" {
+		return metering.AdminTariff{}, metering.ErrInvalid
+	}
+	if id == "overlap" {
+		return metering.AdminTariff{}, fmt.Errorf("%w: overlap", metering.ErrTariffConflict)
+	}
+	if _, exists := f.tariffs[id]; create && exists {
+		return metering.AdminTariff{}, fmt.Errorf("%w: duplicate", metering.ErrTariffConflict)
+	} else if !create && !exists {
+		return metering.AdminTariff{}, sql.ErrNoRows
+	}
+	saved := metering.AdminTariff{ID: id, Unit: "м³", TariffInput: input}
+	f.tariffs[id] = saved
+	return saved, nil
+}
+
 var demoResets int
 
 func newTestMux() http.Handler {
 	opens, closes := "09:00", "18:00"
 	floors := 1
+	vat := false
 	archiveBranch := registry.Branch{
 		ID:         "OPS-47-005",
 		Name:       "ОПС Тосно · 05",
@@ -243,10 +335,26 @@ func newTestMux() http.Handler {
 		photos: map[string]registry.Photo{},
 		bytes:  map[string][]byte{},
 	}
+	adm := &fakeAdmin{
+		users: []registry.AdminUser{
+			{Actor: reg.actors["u-adm"], DisplayName: "admin", Active: true, AccessEditable: false},
+			{Actor: reg.actors["u-emp"], DisplayName: "employee", Active: true, AccessEditable: true},
+		},
+		branches: map[string]registry.AdminBranch{
+			"OPS-47-005": {ID: "OPS-47-005", BranchInput: registry.BranchInput{Name: "ОПС Тосно · 05", RegionID: "47", Area: "150", ConsumerCategory: "Прочие потребители", IncludesVAT: &vat}},
+		},
+	}
+	tariffs := &fakeTariffs{
+		tariffs: map[string]metering.AdminTariff{
+			"msk-water-oct": {ID: "msk-water-oct", Unit: "м³", TariffInput: metering.TariffInput{RegionID: "77", ResourceID: "water", Category: "Прочие потребители", IncludesVAT: &vat, From: "2026-10-01", Until: "2027-01-01", Rate: "60.48", Source: "https://mos.ru"}},
+		},
+	}
 	srv := Server{
 		Auth:     fakeAuth{"t-emp": "u-emp", "t-mgr": "u-mgr", "t-adm": "u-adm", "t-net": "u-net"},
 		Registry: reg,
+		Admin:    adm,
 		Usage:    fakeUsage{},
+		Tariffs:  tariffs,
 		Insights: fakeInsights{},
 		Works:    fakeWorks{},
 		Demo:     fakeDemo{resets: &demoResets},
@@ -476,5 +584,100 @@ func TestBranchFiltersAndCard(t *testing.T) {
 
 	if res := doReq(h, "GET", "/api/v1/branches/OPS-47-005", "t-emp", nil, ""); res.Code != 403 {
 		t.Fatalf("foreign branch card = %d, want 403", res.Code)
+	}
+}
+
+func TestAdminRoutesAndCanAdminister(t *testing.T) {
+	h := newTestMux()
+
+	var admMe, empMe struct {
+		registry.Actor
+		CanAdminister bool `json:"can_administer"`
+	}
+	if res := doReq(h, "GET", "/api/v1/me", "t-adm", nil, ""); res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &admMe) != nil || !admMe.CanAdminister {
+		t.Fatalf("admin /me = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "GET", "/api/v1/me", "t-emp", nil, ""); res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &empMe) != nil || empMe.CanAdminister {
+		t.Fatalf("employee /me = %d %s", res.Code, res.Body.String())
+	}
+
+	adminRoutes := [][2]string{
+		{"GET", "/api/v1/admin/users"},
+		{"PUT", "/api/v1/admin/users/u-emp/branch-access"},
+		{"GET", "/api/v1/admin/branches/OPS-47-005"},
+		{"POST", "/api/v1/admin/branches"},
+		{"PUT", "/api/v1/admin/branches/OPS-47-005"},
+		{"POST", "/api/v1/admin/catalog/resources"},
+		{"PUT", "/api/v1/admin/catalog/resources/water"},
+		{"GET", "/api/v1/admin/tariffs"},
+		{"POST", "/api/v1/admin/tariffs"},
+		{"PUT", "/api/v1/admin/tariffs/msk-water-oct"},
+	}
+	for _, rt := range adminRoutes {
+		if res := doReq(h, rt[0], rt[1], "", nil, ""); res.Code != 401 {
+			t.Fatalf("%s %s unauth = %d, want 401", rt[0], rt[1], res.Code)
+		}
+		if res := doReq(h, rt[0], rt[1], "t-mgr", nil, ""); res.Code != 403 {
+			t.Fatalf("%s %s non-admin = %d, want 403", rt[0], rt[1], res.Code)
+		}
+	}
+
+	if res := doReq(h, "GET", "/api/v1/admin/branches/missing", "t-adm", nil, ""); res.Code != 404 {
+		t.Fatalf("unknown admin branch GET = %d, want 404", res.Code)
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/branches/missing", "t-adm", []byte(`{}`), "application/json"); res.Code != 404 {
+		t.Fatalf("unknown admin branch PUT = %d, want 404", res.Code)
+	}
+
+	if res := doReq(h, "GET", "/api/v1/admin/users", "t-adm", nil, ""); res.Code != 200 {
+		t.Fatalf("admin users = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/users/u-emp/branch-access", "t-adm", []byte(`{"branch_ids":[]}`), "application/json"); res.Code != 200 {
+		t.Fatalf("revoke access = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/users/u-adm/branch-access", "t-adm", []byte(`{"branch_ids":[]}`), "application/json"); res.Code != 409 {
+		t.Fatalf("admin access conflict = %d, want 409", res.Code)
+	}
+
+	branchBody := `{"branch_id":"new-ops","name":"Новое","region_id":"77","area_m2":"50","consumer_category":"Прочие потребители","includes_vat":false}`
+	if res := doReq(h, "POST", "/api/v1/admin/branches", "t-adm", []byte(branchBody), "application/json"); res.Code != 201 {
+		t.Fatalf("create branch = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/admin/branches", "t-adm", []byte(branchBody), "application/json"); res.Code != 409 {
+		t.Fatalf("duplicate branch = %d, want 409", res.Code)
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/branches/OPS-47-005", "t-adm", []byte(branchBody), "application/json"); res.Code != 400 {
+		t.Fatalf("PUT branch with branch_id = %d, want 400", res.Code)
+	}
+	updateBranchBody := `{"name":"Обновлено","region_id":"47","area_m2":"150","consumer_category":"Прочие потребители","includes_vat":false}`
+	if res := doReq(h, "PUT", "/api/v1/admin/branches/OPS-47-005", "t-adm", []byte(updateBranchBody), "application/json"); res.Code != 200 {
+		t.Fatalf("update branch = %d %s", res.Code, res.Body.String())
+	}
+
+	if res := doReq(h, "POST", "/api/v1/admin/catalog/resources", "t-adm", []byte(`{"id":"r1","name":"Ресурс","unit":"л","unit_label":"л","reading_step":"1"}`), "application/json"); res.Code != 201 {
+		t.Fatalf("create resource = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/catalog/resources/water", "t-adm", []byte(`{"name":"Вода","unit":"л","unit_label":"л","reading_step":"1"}`), "application/json"); res.Code != 409 {
+		t.Fatalf("unit conflict = %d, want 409", res.Code)
+	}
+	if res := doReq(h, "POST", "/api/v1/admin/catalog/bogus", "t-adm", []byte(`{"id":"x","name":"X"}`), "application/json"); res.Code != 400 {
+		t.Fatalf("bad catalog kind = %d, want 400", res.Code)
+	}
+
+	if res := doReq(h, "GET", "/api/v1/admin/tariffs", "t-adm", nil, ""); res.Code != 200 {
+		t.Fatalf("list tariffs = %d", res.Code)
+	}
+	tariffFields := `"region_id":"77","resource_id":"water","consumer_category":"Прочие потребители","includes_vat":false,"valid_from":"2027-01-01","valid_until":"2027-07-01","rate_rub_per_unit":"62.00","source":"test"`
+	if res := doReq(h, "POST", "/api/v1/admin/tariffs", "t-adm", []byte(`{"tariff_id":"t-new",`+tariffFields+`}`), "application/json"); res.Code != 201 {
+		t.Fatalf("create tariff = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/admin/tariffs", "t-adm", []byte(`{"tariff_id":"overlap",`+tariffFields+`}`), "application/json"); res.Code != 409 {
+		t.Fatalf("tariff overlap = %d, want 409", res.Code)
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/tariffs/msk-water-oct", "t-adm", []byte(`{`+tariffFields+`}`), "application/json"); res.Code != 200 {
+		t.Fatalf("update tariff = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "PUT", "/api/v1/admin/tariffs/msk-water-oct", "t-adm", []byte(`{"tariff_id":"msk-water-oct",`+tariffFields+`}`), "application/json"); res.Code != 400 {
+		t.Fatalf("PUT tariff with tariff_id = %d, want 400", res.Code)
 	}
 }

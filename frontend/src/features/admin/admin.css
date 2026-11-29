@@ -1,0 +1,118 @@
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 18px;
+  padding: 5px;
+  border: 1px solid #d7e1d8;
+  border-radius: 10px;
+}
+.admin-tabs button {
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #235d48;
+  cursor: pointer;
+  font: inherit;
+}
+.admin-tabs button[aria-current] {
+  background: #e4f2e7;
+  color: #173d30;
+  font-weight: 650;
+}
+.admin-tabs button:hover {
+  background: #edf5ee;
+}
+.admin-panel fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.admin-panel select,
+.admin-panel input:not([type='checkbox']) {
+  min-width: 0;
+}
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 0 18px;
+}
+.admin-wide {
+  grid-column: 1 / -1;
+}
+.admin-section {
+  margin: 16px 0;
+  padding-top: 14px;
+  border-top: 1px solid #e3e9e2;
+}
+.admin-section h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.admin-check,
+.admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-check {
+  width: fit-content;
+}
+.admin-check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #247459;
+}
+.admin-actions {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+.admin-actions .p-button {
+  margin: 0;
+}
+.admin-result {
+  margin: 10px 0 0;
+  color: #236851;
+}
+.admin-days,
+.admin-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 8px;
+}
+.admin-day,
+.admin-equipment {
+  padding: 10px 12px;
+  border: 1px solid #e3e9e2;
+  border-radius: 8px;
+}
+.admin-day label {
+  margin: 5px 0;
+}
+.admin-day-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.admin-equipment {
+  margin: 6px 0;
+}
+.admin-checklist {
+  max-height: 350px;
+  overflow: auto;
+  padding: 5px 8px;
+  border: 1px solid #e3e9e2;
+  border-radius: 8px;
+}
+.admin-checklist label {
+  margin: 3px 0;
+}
+.admin-checklist input {
+  flex: 0 0 auto;
+}

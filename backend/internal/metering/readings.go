@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+
+	"postcode.energy/backend/internal/migrate"
 )
 
 var number = regexp.MustCompile(`^(0|[1-9][0-9]{0,14})(\.[0-9]{1,6})?$`)
@@ -126,6 +128,9 @@ func (s Store) Record(ctx context.Context, author, branch string, input []Readin
 		return result, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, migrate.WriteLock); err != nil {
+		return result, err
+	}
 	var changed []Key
 	for _, r := range records {
 		var meter, unit, resource string
