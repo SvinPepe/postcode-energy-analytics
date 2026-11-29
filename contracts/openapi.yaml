@@ -773,6 +773,65 @@ paths:
           $ref: "#/components/responses/Error403"
         "404":
           $ref: "#/components/responses/Error404"
+  /branches/{branch}/alerts/recommendation:
+    post:
+      operationId: alertRecommendation
+      summary: Рекомендация или ответ на вопрос по карточке отклонения
+      description: >-
+        Доступно региональному менеджеру в пределах его актуального списка отделений.
+        При недоступной модели сервер возвращает рекомендацию по правилам.
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                question:
+                  type: string
+                  maxLength: 500
+                  description: Для общей рекомендации передайте пустой объект.
+      responses:
+        "200":
+          description: Ответ модели или рекомендация по правилам
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recommendation"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Для выбранного отделения, ресурса и месяца нет карточки
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/Error413"
   /branches/{branch}/works:
     get:
       operationId: works
@@ -1667,6 +1726,17 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Contribution"
+    Recommendation:
+      type: object
+      additionalProperties: false
+      required: [answer, source]
+      properties:
+        answer:
+          type: string
+          minLength: 1
+        source:
+          type: string
+          enum: [llm, rules]
     Alert:
       type: object
       additionalProperties: false

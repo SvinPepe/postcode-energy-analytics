@@ -33,7 +33,7 @@ async function parseError(res, path) {
 export const noMetersMessage = (resourceId = 'water') =>
   `У отделения нет приборов учёта по ресурсу «${resourceTitle(resourceId)}».`
 
-export async function api(path, { method = 'GET', body, csv = false } = {}) {
+export async function api(path, { method = 'GET', body, csv = false, signal } = {}) {
   const headers = { Accept: 'application/json', ...authHeaders() }
   let payload
   if (body instanceof FormData) {
@@ -48,6 +48,7 @@ export async function api(path, { method = 'GET', body, csv = false } = {}) {
     method,
     headers,
     body: payload,
+    signal,
   })
   if (!res.ok) {
     await parseError(res, path)
