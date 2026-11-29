@@ -123,7 +123,7 @@ func (s Server) protectStatus(action registry.Action, status int, h handler) htt
 		if !ok {
 			return
 		}
-		result, err := h(r.Context(), actor, r)
+		result, err := h(analytics.WithBranches(r.Context(), actor.BranchIDs), actor, r)
 		if err != nil {
 			failure(w, err)
 			return
@@ -240,7 +240,7 @@ func (s Server) Routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		log.Printf("demo branches reset by %s", a.Login)
-		return map[string]string{"message": "Демо-данные отделений А и Б восстановлены"}, nil
+		return map[string]string{"message": "Демо-данные отделений А, Б и трёх аналогов восстановлены"}, nil
 	}))
 	mux.HandleFunc("GET "+branch, s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Registry.Branch(ctx, r.PathValue("branch"))
