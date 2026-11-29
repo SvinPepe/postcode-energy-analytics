@@ -1,0 +1,74 @@
+{
+  "period": "2026-10",
+  "region_id": "77",
+  "selected_resources": [
+    "water"
+  ],
+  "resources": [
+    {
+      "resource_id": "water",
+      "name": "Холодная вода",
+      "unit": "м³",
+      "unit_label": "м³",
+      "reading_step": "0.001"
+    }
+  ],
+  "regions": [
+    {
+      "id": "77",
+      "name": "Регион 77"
+    }
+  ],
+  "weather": [
+    {
+      "region_id": "77",
+      "station_proxy": "Москва · синтетический пример",
+      "normal_temperature_c": "6",
+      "mean_temperature_c": "5.6",
+      "temperature_delta_c": "-0.4",
+      "hdd18": "384.4",
+      "cdd22": "0",
+      "source": "synthetic_demo"
+    }
+  ],
+  "rows": [
+    {
+      "branch_id": "branch-b",
+      "name": "Отделение Б",
+      "region_id": "77",
+      "area_m2": "150",
+      "attendance": {
+        "visitors": 800,
+        "open_days": 26,
+        "open_hours": 234,
+        "context": "Демонстрационные синтетические данные",
+        "source": "synthetic_demo"
+      },
+      "metrics": [
+        {
+          "resource_id": "water",
+          "unit": "м³",
+          "quantity": "28",
+          "quantity_per_m2": "0.186667",
+          "quantity_per_visitor": "0.035",
+          "per_m2_status": "complete",
+          "per_visitor_status": "complete",
+          "cost_rub": "1693.44",
+          "cost_status": "complete",
+          "priority_rub": "302.40",
+          "assessment_status": "check_consumption"
+        }
+      ],
+      "priority_rub": "302.40",
+      "rank": 1,
+      "rank_status": "ranked",
+      "rank_reasons": []
+    }
+  ],
+  "summary": {
+    "branches": 1,
+    "ranked": 1,
+    "unranked": 0,
+    "priority_rub": "302.40"
+  }
+}

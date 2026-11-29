@@ -1,0 +1,365 @@
+.muted {
+  color: #617268;
+  font-size: 13px;
+}
+.overview-controls h2 {
+  margin-bottom: 6px;
+}
+.overview-controls p {
+  margin: 0;
+}
+.overview-filters {
+  display: flex;
+  align-items: end;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.overview-filters label {
+  min-width: 160px;
+}
+.branch-search {
+  flex: 1;
+}
+.refresh {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid #bed0c3;
+  background: #fff;
+  color: #235a43;
+  border-radius: 7px;
+  padding: 9px 13px;
+  cursor: pointer;
+}
+.refresh:hover {
+  background: #f1f6ed;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #53976d;
+  outline-offset: 3px;
+}
+.mode-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.metric-modes {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid #dae4d9;
+  border-radius: 9px;
+  background: #f5f8f2;
+}
+.metric-modes button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #48614f;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.metric-modes button[aria-pressed='true'] {
+  background: #245b40;
+  color: #fff;
+}
+.overview-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 16px;
+  margin: 20px 0;
+}
+.overview-summary > div {
+  padding: 19px 22px;
+  border: 1px solid #d8e2d4;
+  border-radius: 12px;
+  background: #eaf0e3;
+}
+.overview-summary strong {
+  display: block;
+  margin-top: 7px;
+  font-size: 26px;
+  letter-spacing: -0.025em;
+}
+.overview-summary strong span {
+  font-size: 14px;
+  font-weight: 400;
+}
+.ranking-panel {
+  padding: 0;
+  overflow: visible;
+}
+.ranking-intro {
+  padding: 20px 24px 16px;
+}
+.ranking-intro p {
+  margin: 0 0 5px;
+  font-size: 14px;
+}
+.resource-table-wrap {
+  overflow-x: auto;
+}
+.scroll-hint {
+  display: none;
+}
+.resource-table {
+  min-width: 960px;
+}
+.resource-table th,
+.resource-table td {
+  padding: 16px 13px;
+  vertical-align: top;
+}
+.resource-table thead th {
+  background: #f5f8f2;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.resource-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.resource-choice input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  flex: 0 0 16px;
+  margin: 2px 0 0;
+  accent-color: #2d7047;
+}
+.resource-choice small {
+  margin-top: 4px;
+  font-weight: 400;
+}
+.branch-column {
+  min-width: 225px;
+  max-width: 290px;
+}
+.branch-name {
+  display: block;
+  color: #254533;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+.branch-column small {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.7;
+}
+.attendance-context {
+  max-width: 220px;
+  color: #7d7155;
+}
+.quantity-button {
+  background: none;
+  border: none;
+  border-bottom: 1px dashed #568a63;
+  padding: 0 0 2px;
+  color: #205b3a;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.resource-table td > small {
+  font-size: 11px;
+  margin-top: 3px;
+}
+.resource-selected {
+  background: #fafcf7;
+}
+.missing-value {
+  display: inline-block;
+  color: #8a938a;
+  font-size: 12px;
+  max-width: 115px;
+}
+.priority-column {
+  min-width: 155px;
+}
+.priority-column strong {
+  font-size: 16px;
+  white-space: nowrap;
+}
+.rank-number {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f0f4ec;
+  font-size: 13px;
+}
+.first-rank {
+  background: #d7eac4;
+  color: #2c5b30;
+  font-weight: 700;
+}
+.unranked-badge,
+.synthetic-badge {
+  display: inline-block;
+  border-radius: 5px;
+  background: #f1eee5;
+  color: #776b4e;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.rank-reasons {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.rank-reasons ul {
+  padding-left: 16px;
+  max-width: 220px;
+}
+.row-expanded {
+  background: #f0f5e9;
+}
+.detail-row > td {
+  padding: 24px;
+  background: #f8faf4;
+}
+.detail-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.detail-heading h3 {
+  margin: 3px 0;
+}
+.detail-actions {
+  display: flex;
+  gap: 8px;
+}
+.table-footer {
+  padding: 16px 24px;
+  font-size: 12px;
+}
+.empty-state {
+  text-align: center;
+  padding: 35px !important;
+}
+.empty-state p {
+  margin: 8px 0;
+}
+.weather-title {
+  margin: 32px 0 14px;
+}
+.weather-title h2 {
+  margin-bottom: 5px;
+}
+.weather-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.weather-main {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin: 12px 0 8px;
+}
+.weather-main strong {
+  font-size: 30px;
+}
+.weather-main span {
+  font-size: 12px;
+  color: #687661;
+}
+.weather-card p {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.synthetic-badge {
+  margin-top: 12px;
+  background: #edf3e7;
+  color: #5b7447;
+}
+[aria-busy='true'] .resource-table {
+  opacity: 0.6;
+}
+@media (max-width: 720px) {
+  .overview-summary {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .overview-summary > div:last-child {
+    grid-column: 1/-1;
+  }
+  .overview-summary > div {
+    padding: 14px 16px;
+  }
+  .overview-summary strong {
+    font-size: 23px;
+  }
+  .overview-filters {
+    gap: 8px;
+  }
+  .overview-filters label {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .overview-filters input,
+  .overview-filters select {
+    min-width: 0;
+    width: 100%;
+  }
+  .scroll-hint {
+    display: block;
+    padding: 0 16px 12px;
+    font-size: 12px;
+  }
+  .branch-search {
+    flex-basis: 100% !important;
+  }
+  .ranking-intro,
+  .table-footer {
+    padding: 16px;
+  }
+  .metric-modes button {
+    padding: 9px 11px;
+  }
+  .resource-table th,
+  .resource-table td {
+    padding: 12px 10px;
+  }
+  .resource-table .branch-column {
+    position: sticky;
+    left: 0;
+    background: #fff;
+    z-index: 1;
+    min-width: 185px;
+  }
+  .resource-table thead .branch-column {
+    background: #f5f8f2;
+    z-index: 2;
+  }
+  .detail-row > td {
+    padding: 14px;
+  }
+  .detail-content {
+    position: sticky;
+    left: 0;
+    width: calc(100vw - 54px);
+    max-width: 100%;
+  }
+}
