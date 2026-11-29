@@ -16,7 +16,7 @@ FROM alpine:3.22
 WORKDIR /opt/energy
 COPY --from=backend /out/energy /usr/local/bin/energy
 COPY --from=frontend /project/frontend/dist ./web
-COPY data/water.sql data/comparisons.json ./data/
+COPY data/water.sql ./data/
 COPY postcode_energy_synthetic.zip ./
 ENV REGISTRY_ARCHIVE=/opt/energy/postcode_energy_synthetic.zip
 EXPOSE 8080

@@ -4,6 +4,7 @@ import { response, example } from './validation.mjs'
 import { base, call, tokens } from './smoke-client.mjs'
 
 // The workflow creates a work order. Run it against a disposable Compose project.
+const demoBranchIDs = ['branch-a', 'branch-b', 'branch-peer-1', 'branch-peer-2', 'branch-peer-3']
 const roles = {
   employee: 'employee',
   head: 'branch_manager',
@@ -30,9 +31,9 @@ for (const [login, role] of Object.entries(roles)) {
     me.branch_ids,
   )
   if (login === 'admin') {
-    const archive = listed.filter((item) => !['branch-a', 'branch-b'].includes(item.branch_id))
+    const archive = listed.filter((item) => item.branch_id.startsWith('OPS-'))
     assert.equal(archive.length, 36)
-    assert.equal(new Set(me.branch_ids).size, 38)
+    assert.equal(new Set(me.branch_ids).size, 41)
     assert.deepEqual([...new Set(archive.map((item) => item.region_id))].sort(), ['23', '24', '47'])
     assert.ok(me.branch_ids.includes('branch-a') && me.branch_ids.includes('branch-b'))
     continue
@@ -43,7 +44,7 @@ for (const [login, role] of Object.entries(roles)) {
       ? ['branch-b']
       : login === 'head'
         ? ['branch-a']
-        : ['branch-a', 'branch-b'],
+        : demoBranchIDs,
   )
 }
 await call('branch', { as: 'admin', branch: 'missing-branch', status: 404 })
@@ -59,9 +60,10 @@ for (const query of [{ region_id: '47' }, { type_id: 'district' }, { region_id: 
   assert.deepEqual(await call('branches', { as: 'admin', query }), expected)
 }
 const demoBranches = await call('branches', { as: 'admin', query: { region_id: '77' } })
-assert.deepEqual(demoBranches.map((b) => b.branch_id), ['branch-a', 'branch-b'])
+assert.deepEqual(demoBranches.map((b) => b.branch_id), demoBranchIDs)
 const demoB = await call('branch', { as: 'employee', branch: 'branch-b' })
 assert.equal(demoB.region_id, '77')
+assert.equal(demoB.type_id, 'urban')
 assert.deepEqual(demoB.opening_hours, [])
 assert.deepEqual(demoB.equipment, [])
 assert.deepEqual(await call('branches', { as: 'employee', query: { region_id: '47' } }), [])
@@ -144,6 +146,12 @@ const cards = await call('alerts', oct)
 assert.equal(cards.length, 1)
 const [gold] = await example('alerts')
 assert.deepEqual({ ...cards[0], calculation_id: gold.calculation_id }, gold)
+// An employee sees only their own history; peer benchmarks must not leak
+// through the same endpoint when the caller cannot open the peer branches.
+const [employeeCard] = await call('alerts', { ...oct, as: 'employee' })
+assert.deepEqual(employeeCard.signals.map((signal) => signal.basis), ['own_history'])
+assert.equal(employeeCard.priority_rub, '483.84')
+assert.match(employeeCard.recommendation, /Группа не расширялась/)
 const catalog = await call('catalog', { as: 'employee' })
 assert.deepEqual(catalog.resources.map((r) => r.resource_id), ['EL', 'GAS', 'HEAT', 'water'])
 assert.equal(catalog.resources.find((r) => r.resource_id === 'water').unit, 'м³')
@@ -155,6 +163,9 @@ assert.deepEqual(
   [
     ['branch-a', '19', '1149.12', '0.1583'],
     ['branch-b', '28', '1693.44', '0.1867'],
+    ['branch-peer-1', '22', '1330.56', '0.1467'],
+    ['branch-peer-2', '23', '1391.04', '0.1533'],
+    ['branch-peer-3', '24', '1451.52', '0.1600'],
   ],
 )
 const live = await call('calculation', oct)

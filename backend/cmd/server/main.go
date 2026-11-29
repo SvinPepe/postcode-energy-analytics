@@ -81,14 +81,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	benchmarks, err := os.ReadFile(filepath.Join(dataDir, "comparisons.json"))
-	if err != nil {
-		return err
-	}
-	reference, err := analytics.LoadBenchmarks(benchmarks)
-	if err != nil {
-		return err
-	}
 	archive, err := zip.OpenReader(env("REGISTRY_ARCHIVE", "../postcode_energy_synthetic.zip"))
 	if err != nil {
 		return fmt.Errorf("registry archive: %w", err)
@@ -107,7 +99,7 @@ func run() error {
 
 	reg := registry.Store{DB: pool, PhotoDir: filepath.Join(stateDir, "data", "public", "branches"), RefreshBranch: metering.RefreshBranch}
 	usage := metering.Store{DB: pool}
-	insights := analytics.Service{Usage: usage, Benchmarks: reference}
+	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}}
 	works := operations.Service{DB: pool, Insights: insights}
 	server := api.Server{
 		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
@@ -199,7 +191,7 @@ func prepare(ctx context.Context, pool *sql.DB) error {
 	return tx.Commit()
 }
 
-// demo restores branches А and Б to the seed for the next reviewer: their
+// demo restores branches А, Б and the three peers for the next reviewer: their
 // readings, work orders and stored months. Reading revisions are kept.
 type demo struct {
 	db   *sql.DB
@@ -214,8 +206,8 @@ func (d demo) Reset(ctx context.Context) error {
 	defer tx.Rollback()
 	for _, q := range []string{
 		migrate.WriteLock,
-		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b')",
-		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b'))",
+		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3')",
+		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3'))",
 		string(d.seed),
 	} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
@@ -243,6 +235,9 @@ func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.
 		}
 	}
 	if err := registry.ImportArchive(ctx, tx, archive, os.Getenv("ARCHIVE_DEMO_PASSWORD")); err != nil {
+		return err
+	}
+	if err := prepareDemoOwners(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, string(seed)); err != nil {

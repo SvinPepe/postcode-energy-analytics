@@ -1,26 +1,30 @@
 package analytics
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/shopspring/decimal"
 	"postcode.energy/backend/internal/metering"
 )
 
-// Benchmarks are synthetic comparison volumes for peers of equal area.
-type Benchmarks struct {
-	metering.Key
-	Previous         string   `json:"previous_period"`
-	History          []string `json:"history"`
-	PreviousPeers    []string `json:"previous_peers"`
-	CurrentPeers     []string `json:"current_peers"`
-	AssumedReducible string   `json:"assumed_reducible_quantity,omitempty"`
-	Assumption       string   `json:"assumption,omitempty"`
+// Comparison contains comparable historical volumes and peer volumes scaled
+// to the selected branch's area. It never contains the current actual in History.
+type Comparison struct {
+	History          []string
+	MinHistory       int
+	PreviousQuantity *string
+	PreviousPeers    []string
+	CurrentPeers     []string
+	HistoryReason    string
+	PeerReason       string
+}
+
+type ComparisonReader interface {
+	Compare(context.Context, metering.Calculation) (Comparison, error)
 }
 type Signal struct {
 	Basis    string  `json:"basis"`
@@ -49,59 +53,8 @@ type Reader interface {
 	Alerts(context.Context, metering.Key) ([]Alert, error)
 }
 type Service struct {
-	Usage      metering.Reader
-	Demo       Benchmarks
-	Benchmarks []Benchmarks
-}
-
-func LoadBenchmarks(data []byte) ([]Benchmarks, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return nil, errors.New("empty benchmarks config")
-	}
-	var list []Benchmarks
-	if trimmed[0] == '[' {
-		if err := json.Unmarshal(trimmed, &list); err != nil {
-			return nil, err
-		}
-	} else {
-		var single Benchmarks
-		if err := json.Unmarshal(trimmed, &single); err != nil {
-			return nil, err
-		}
-		list = []Benchmarks{single}
-	}
-	for i, b := range list {
-		if b.BranchID == "" || b.ResourceID == "" || b.Period == "" || b.Previous == "" {
-			return nil, fmt.Errorf("benchmarks[%d]: missing required key fields", i)
-		}
-		for _, slice := range [][]string{b.History, b.PreviousPeers, b.CurrentPeers} {
-			for _, v := range slice {
-				if _, err := decimal.NewFromString(v); err != nil {
-					return nil, fmt.Errorf("benchmarks[%d]: invalid number %q: %w", i, v, err)
-				}
-			}
-		}
-		if b.AssumedReducible != "" {
-			val, err := decimal.NewFromString(b.AssumedReducible)
-			if err != nil || !val.IsPositive() {
-				return nil, fmt.Errorf("benchmarks[%d]: invalid assumed_reducible_quantity %q", i, b.AssumedReducible)
-			}
-		}
-	}
-	return list, nil
-}
-
-func (s Service) findBenchmark(k metering.Key) (Benchmarks, bool) {
-	for _, b := range s.Benchmarks {
-		if b.Key == k {
-			return b, true
-		}
-	}
-	if s.Demo.BranchID != "" && s.Demo.Key == k {
-		return s.Demo, true
-	}
-	return Benchmarks{}, false
+	Usage       metering.Reader
+	Comparisons ComparisonReader
 }
 
 func median(values []string) (decimal.Decimal, error) {
@@ -142,39 +95,33 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 		Signals:       []Signal{},
 		MoneyStatus:   usage.CostStatus,
 	}
-	if usage.Quantity == nil {
+	if usage.Quantity == nil || usage.Coverage != "complete" {
 		a.Queue = "clarify_data"
 		a.Recommendation = "Сверить накопительные показания за период."
 		return []Alert{a}, nil
 	}
-	// An empty list means "compared, no excess"; a period without a usable basis says so.
-	notEvaluated := func() ([]Alert, error) {
-		a.Queue = "insufficient_data"
-		a.Recommendation = insufficientData
-		return []Alert{a}, nil
-	}
-	bench, ok := s.findBenchmark(k)
-	if !ok {
-		return notEvaluated()
-	}
-	previous := k
-	previous.Period = bench.Previous
-	prev, err := s.Usage.Calculation(ctx, previous)
+	bench, err := s.Comparisons.Compare(ctx, usage)
 	if err != nil {
 		return nil, err
+	}
+	limitations := strings.TrimSpace(strings.Join([]string{bench.HistoryReason, bench.PeerReason}, " "))
+	historyReady := len(bench.History) >= bench.MinHistory && bench.MinHistory > 0
+	peersReady := bench.PreviousQuantity != nil && len(bench.PreviousPeers) >= minPeers && len(bench.CurrentPeers) >= minPeers
+	if !historyReady && !peersReady {
+		a.Queue = "insufficient_data"
+		a.Recommendation = insufficientData
+		if limitations != "" {
+			a.Recommendation += " " + limitations
+		}
+		return []Alert{a}, nil
 	}
 	actual, err := decimal.NewFromString(*usage.Quantity)
 	if err != nil {
 		return nil, err
 	}
-	var rate *decimal.Decimal
-	// Compare intervals only when all meters share a single common unit rate.
-	if usage.Cost != nil && len(usage.Meters) > 0 && len(usage.Meters[0].Tariffs) == 1 {
-		value, err := decimal.NewFromString(usage.Meters[0].Tariffs[0].Rate)
-		if err != nil {
-			return nil, err
-		}
-		rate = &value
+	rate, err := commonRate(usage)
+	if err != nil {
+		return nil, err
 	}
 	if rate == nil && a.MoneyStatus == "complete" {
 		a.MoneyStatus = "no_comparable_rate"
@@ -209,16 +156,8 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 		a.Signals = append(a.Signals, sig)
 		return nil
 	}
-	history := append([]string(nil), bench.History...)
-	if prev.Quantity != nil {
-		history = append(history, *prev.Quantity)
-	}
-	evaluated := len(history) >= 3 || (prev.Quantity != nil && len(bench.PreviousPeers) >= 3 && len(bench.CurrentPeers) >= 3)
-	if !evaluated {
-		return notEvaluated()
-	}
-	if len(history) >= 3 {
-		med, err := median(history)
+	if historyReady {
+		med, err := median(bench.History)
 		if err != nil {
 			return nil, err
 		}
@@ -226,8 +165,8 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 			return nil, err
 		}
 	}
-	if prev.Quantity != nil && len(bench.PreviousPeers) >= 3 && len(bench.CurrentPeers) >= 3 {
-		prevQty, err := decimal.NewFromString(*prev.Quantity)
+	if peersReady {
+		prevQty, err := decimal.NewFromString(*bench.PreviousQuantity)
 		if err != nil {
 			return nil, err
 		}
@@ -249,19 +188,55 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 		return []Alert{}, nil
 	}
 	a.Queue = "check_consumption"
-	a.Recommendation = "Сверить показания и проверить возможный постоянный расход воды."
-	if bench.AssumedReducible != "" && rate != nil && minExcess != nil {
-		assumed, err := decimal.NewFromString(bench.AssumedReducible)
-		if err != nil {
-			return nil, err
-		}
-		if assumed.IsPositive() && minExcess.GreaterThanOrEqual(assumed) {
-			assumption := bench.Assumption
-			if assumption == "" {
-				assumption = fmt.Sprintf("Проверка подтвердит устранимый расход %s %s ежемесячно при неизменном тарифе.", assumed.String(), usage.Unit)
+	a.Recommendation = recommendation(k.ResourceID)
+	if limitations != "" {
+		a.Recommendation += " " + limitations
+	}
+	// Only a persistent peer signal supports an assumption about recurring use.
+	// This is a conditional estimate, never a confirmed saving.
+	for _, signal := range a.Signals {
+		if signal.Basis == "similar_branches" && rate != nil && minExcess != nil {
+			a.Effect = &Effect{
+				Amount:     minExcess.Mul(*rate).StringFixed(2),
+				Assumption: fmt.Sprintf("Проверка подтвердит устранимый расход %s %s ежемесячно при неизменном тарифе.", minExcess.String(), usage.Unit),
 			}
-			a.Effect = &Effect{Amount: assumed.Mul(*rate).StringFixed(2), Assumption: assumption}
 		}
 	}
 	return []Alert{a}, nil
+}
+
+func recommendation(resource string) string {
+	switch resource {
+	case "water":
+		return "Сверить показания и проверить возможный постоянный расход воды."
+	case "EL":
+		return "Сверить показания и проверить режим работы освещения и электрооборудования."
+	case "HEAT":
+		return "Сверить показания и проверить настройки отопления и теплопотери."
+	case "GAS":
+		return "Сверить показания и запросить проверку режима работы газового оборудования службой эксплуатации."
+	default:
+		return "Сверить показания и проверить режим потребления ресурса."
+	}
+}
+
+func commonRate(usage metering.Calculation) (*decimal.Decimal, error) {
+	if usage.Cost == nil || usage.CostStatus != "complete" || len(usage.Meters) == 0 {
+		return nil, nil
+	}
+	var common *decimal.Decimal
+	for _, meter := range usage.Meters {
+		if len(meter.Tariffs) != 1 {
+			return nil, nil
+		}
+		rate, err := decimal.NewFromString(meter.Tariffs[0].Rate)
+		if err != nil {
+			return nil, err
+		}
+		if !rate.IsPositive() || (common != nil && !rate.Equal(*common)) {
+			return nil, nil
+		}
+		common = &rate
+	}
+	return common, nil
 }
