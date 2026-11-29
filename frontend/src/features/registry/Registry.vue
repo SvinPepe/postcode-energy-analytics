@@ -3,8 +3,8 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import { api, apiBlob, branchPath, number } from '../../api'
 
-const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister'])
-defineEmits(['open'])
+const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink'])
+defineEmits(['open', 'openWorks'])
 
 const region = ref(''),
   type = ref(''),
@@ -23,6 +23,7 @@ const weekdays = [
   'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье',
 ]
 const regionLabel = (b) => b.region_name || `Регион ${b.region_id}`
+const hasBranchChoice = computed(() => props.branches.length > 1)
 const regions = computed(() => {
   const labels = new Map(props.branches.map((b) => [b.region_id, regionLabel(b)]))
   return [...labels].sort(([a], [b]) => a.localeCompare(b, 'ru', { numeric: true }))
@@ -32,11 +33,12 @@ const types = computed(() => {
   const labels = new Map(typed.map((b) => [b.type_id, b.type_name || b.type_id]))
   return [...labels].sort(([, a], [, b]) => a.localeCompare(b, 'ru'))
 })
-const visibleBranches = computed(() =>
-  props.branches.filter((b) =>
+const visibleBranches = computed(() => {
+  if (!hasBranchChoice.value) return props.branches
+  return props.branches.filter((b) =>
     (!region.value || b.region_id === region.value) && (!type.value || b.type_id === type.value),
-  ),
-)
+  )
+})
 const currentBranch = computed(() =>
   visibleBranches.value.find((b) => b.branch_id === branchID.value),
 )
@@ -197,10 +199,10 @@ async function removePhoto(id) {
 }
 </script>
 <template>
-  <div class="registry-layout">
-    <section class="panel">
+  <div :class="{ 'registry-layout': hasBranchChoice }">
+    <section v-if="hasBranchChoice || !branches.length" class="panel">
       <h2>Доступные отделения</h2>
-      <div v-if="branches.length" class="registry-filters">
+      <div v-if="hasBranchChoice" class="registry-filters">
         <label>Регион
           <select v-model="region">
             <option value="">Все регионы</option>
@@ -246,7 +248,14 @@ async function removePhoto(id) {
       <small>{{ currentBranch.branch_id }} · {{ regionLabel(currentBranch) }}</small>
       <div class="fields toolbar">
         <h2 id="branch-heading" ref="cardHeading" tabindex="-1">{{ currentBranch.name }}</h2>
-        <button class="link" @click="$emit('open', branchID)">Открыть учёт →</button>
+        <div class="branch-actions">
+          <button type="button" class="quiet-button" @click="$emit('open', branchID)">
+            Открыть учёт <span aria-hidden="true">→</span>
+          </button>
+          <button v-if="showWorkLink" type="button" class="quiet-button" @click="$emit('openWorks', branchID)">
+            Заявки отделения <span aria-hidden="true">→</span>
+          </button>
+        </div>
       </div>
       <p v-if="cardError" role="alert">{{ cardError }}</p>
       <template v-else-if="card">
@@ -329,7 +338,7 @@ async function removePhoto(id) {
 }
 .registry-layout {
   align-items: start;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.18fr);
 }
 .registry-filters {
   gap: 12px;
@@ -342,16 +351,17 @@ async function removePhoto(id) {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: white;
+  background: var(--surface);
 }
 .branch-list .selected {
-  background: #f2f8ed;
+  background: var(--blue-selected);
 }
 .branch-link {
   padding: 0;
   text-align: left;
   font-weight: 650;
 }
+.branch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .branch-details {
   gap: 12px 18px;
   margin: 16px 0;
@@ -361,7 +371,7 @@ async function removePhoto(id) {
 }
 .branch-details dt {
   font-size: 13px;
-  color: #4d6b5c;
+  color: var(--muted);
 }
 dd {
   margin: 0;
@@ -379,13 +389,13 @@ dd {
   margin-top: 6px;
 }
 .branch-photos {
-  border-top: 1px solid #e3e9e2;
+  border-top: 1px solid var(--stroke);
   padding-top: 14px;
 }
 .photos-error {
   margin: 14px 0 0;
 }
-@media (max-width: 780px) {
+@media (max-width: 1100px) {
   .registry-layout {
     grid-template-columns: 1fr;
     gap: 0;

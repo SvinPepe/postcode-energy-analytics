@@ -109,6 +109,13 @@ if (process.argv.includes('--archive-disabled')) {
 }
 const b = { as: 'manager', branch: 'branch-b' },
   oct = { ...b, period: '2026-10' }
+const demoBranchWorks = (await call('works', b)).filter((work) => work.alert_id.startsWith('demo-ops-'))
+const demoNetworkWorks = (await call('networkWorks', { as: 'operations' }))
+  .filter((work) => work.alert_id.startsWith('demo-ops-'))
+assert.deepEqual(demoBranchWorks.map((work) => work.status), ['requested', 'assigned'])
+assert.equal(new Set(demoNetworkWorks.map((work) => work.branch_id)).size, 5)
+assert.deepEqual((await call('works', { as: 'head', branch: 'branch-a' }))
+  .filter((work) => work.alert_id.startsWith('demo-ops-')).map((work) => work.status), ['requested', 'assigned'])
 for (const id of ['branch', 'calculation', 'alerts', 'works'])
   await call(id, {
     as: 'employee',
@@ -202,6 +209,30 @@ assert.equal((await fetch(origin + '/assets/')).status, 404)
 const unknownRoute = await fetch(base + '/does-not-exist')
 assert.equal(unknownRoute.status, 404)
 assert.match(unknownRoute.headers.get('content-type'), /application\/json/)
+const demoResources = await call('branchMeteringResources', { as: 'employee', branch: 'branch-b' })
+assert.deepEqual(demoResources.map((r) => r.resource_id), ['water'])
+await call('branchMeteringResources', { as: 'employee', branch: 'branch-a', status: 403 })
+assert.deepEqual(
+  new Set((await call('branchMeteringResources', { as: 'admin', branch: 'OPS-47-005' })).map((r) => r.resource_id)),
+  new Set(['water', 'EL', 'HEAT']),
+)
+
+assert.ok((await call('branchMeteringResources', { as: 'admin', branch: 'OPS-23-009' })).some((r) => r.resource_id === 'GAS'))
+
+const exportURL = (branch, format) => new URL(
+  `${base}/branches/${branch}/metering/export?resource_id=water&period=2026-10&kind=calculation&format=${format}`,
+)
+const exportHeaders = { Authorization: 'Bearer ' + tokens.employee }
+const csvExport = await fetch(exportURL('branch-b', 'csv'), { headers: exportHeaders })
+assert.equal(csvExport.status, 200)
+assert.match(csvExport.headers.get('content-type'), /^text\/csv/)
+assert.match(await csvExport.text(), /branch-b;water;2026-10;;м³;28;1693,44;/)
+const xlsxExport = await fetch(exportURL('branch-b', 'xlsx'), { headers: exportHeaders })
+assert.equal(xlsxExport.status, 200)
+assert.equal(xlsxExport.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+assert.equal(new Uint8Array(await xlsxExport.arrayBuffer()).slice(0, 4).join(','), '80,75,3,4')
+assert.equal((await fetch(exportURL('branch-a', 'csv'), { headers: exportHeaders })).status, 403)
+
 if (process.argv.includes('--workflow')) {
   const newOrders = await Promise.all([
     call('requestWork', { ...b, body: payload }),
@@ -211,7 +242,7 @@ if (process.argv.includes('--workflow')) {
   assert.deepEqual(order, repeat)
   assert.equal(order.status, 'requested')
   assert.deepEqual(order.original_basis, cards[0])
-  assert.equal((await call('works', b)).length, 1)
+  assert.equal((await call('works', b)).length, demoBranchWorks.length + 1)
   const file = await readFile(
     new URL('examples/readings.csv', import.meta.url),
     'utf8',
@@ -226,6 +257,14 @@ if (process.argv.includes('--workflow')) {
     body: file.replace('1268', '1269'),
     status: 409,
   })
+  const report = await call('importReadingsReport', {
+    ...employee,
+    body: file.trimEnd().split('\n').map((line) => line.replaceAll(',', ';')).join('\n') +
+      '\nbranch-b;unknown;2026-10-31;80,00;м³\nbranch-b;water-b-01;2026-10-31;1268,00;м³\n',
+  })
+  assert.deepEqual(report.rows.map((row) => [row.line, row.status, row.code || null]), [
+    [2, 'unchanged', null], [3, 'rejected', 'unknown_meter'], [4, 'unchanged', 'duplicate_of_first_row'],
+  ])
   try {
     await call('recordReading', {
       ...employee,
@@ -235,7 +274,7 @@ if (process.argv.includes('--workflow')) {
     assert.equal(changed.quantity, '20')
     const stored = await call('networkUsage', { as: 'manager', period: '2026-10' })
     assert.equal(stored.find((u) => u.branch_id === 'branch-b').quantity, '20')
-    assert.equal((await call('networkWorks', { as: 'operations' })).length, 1)
+    assert.equal((await call('networkWorks', { as: 'operations' })).length, demoNetworkWorks.length + 1)
     const below = await call('recordReading', {
       ...employee,
       body: { ...recorded, value: '1230' },
@@ -314,11 +353,21 @@ if (process.argv.includes('--workflow')) {
     branch: 'branch-b',
     body: { ...recorded, value: '1262' },
   })
+  const resetEvent = {
+    meter_id: 'water-b-01', event_date: '2026-10-31', kind: 'reset', previous_final: '1262', new_initial: '0',
+  }
+  await call('recordMeterEvent', { as: 'manager', branch: 'branch-b', body: resetEvent, status: 403 })
+  await call('recordMeterEvent', { as: 'employee', branch: 'branch-b', body: resetEvent })
+  const resetCounter = await call('calculation', oct)
+  assert.equal(resetCounter.quantity, '22')
+  assert.deepEqual(resetCounter.meters[0].counter_events, [resetEvent])
   const reset = await call('resetDemo', { as: 'admin' })
   assert.match(reset.message, /восстановлены/)
-  assert.equal((await call('calculation', oct)).quantity, '28')
+  const restored = await call('calculation', oct)
+  assert.equal(restored.quantity, '28')
+  assert.equal(restored.meters[0].counter_events, undefined)
   assert.equal((await call('networkUsage', { as: 'manager', period: '2026-10' }))[1].quantity, '28')
-  assert.deepEqual(await call('works', b), [])
+  assert.deepEqual(await call('works', b), demoBranchWorks)
 }
 console.log(
   'Пять ролей, область доступа и водный сценарий прошли проверку' +

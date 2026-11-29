@@ -6,25 +6,26 @@
   max-width: 100%;
   margin-bottom: 18px;
   padding: 5px;
-  border: 1px solid #d7e1d8;
-  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--surface);
 }
 .admin-tabs button {
   padding: 7px 13px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #235d48;
+  color: var(--muted);
   cursor: pointer;
   font: inherit;
 }
-.admin-tabs button[aria-current] {
-  background: #e4f2e7;
-  color: #173d30;
-  font-weight: 650;
-}
 .admin-tabs button:hover {
-  background: #edf5ee;
+  background: var(--blue-soft);
+}
+.admin-tabs button[aria-current] {
+  background: var(--blue-selected);
+  color: var(--accent);
+  font-weight: 650;
 }
 .admin-panel fieldset {
   min-inline-size: 0;
@@ -47,7 +48,7 @@
 .admin-section {
   margin: 16px 0;
   padding-top: 14px;
-  border-top: 1px solid #e3e9e2;
+  border-top: 1px solid var(--stroke);
 }
 .admin-section h3 {
   margin: 0 0 8px;
@@ -66,7 +67,7 @@
   width: 17px;
   height: 17px;
   margin: 0;
-  accent-color: #247459;
+  accent-color: var(--action);
 }
 .admin-actions {
   flex-wrap: wrap;
@@ -78,7 +79,7 @@
 }
 .admin-result {
   margin: 10px 0 0;
-  color: #236851;
+  color: var(--success-ink);
 }
 .admin-days,
 .admin-checklist {
@@ -89,7 +90,7 @@
 .admin-day,
 .admin-equipment {
   padding: 10px 12px;
-  border: 1px solid #e3e9e2;
+  border: 1px solid var(--stroke);
   border-radius: 8px;
 }
 .admin-day label {
@@ -107,7 +108,7 @@
   max-height: 350px;
   overflow: auto;
   padding: 5px 8px;
-  border: 1px solid #e3e9e2;
+  border: 1px solid var(--stroke);
   border-radius: 8px;
 }
 .admin-checklist label {

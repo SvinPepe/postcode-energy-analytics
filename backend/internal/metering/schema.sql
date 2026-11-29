@@ -10,6 +10,16 @@ CREATE TABLE IF NOT EXISTS readings (
     value numeric NOT NULL CHECK (value >= 0),
     PRIMARY KEY (meter_id, reading_date)
 );
+CREATE TABLE IF NOT EXISTS meter_events (
+    meter_id text NOT NULL,
+    event_date date NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('replacement', 'reset')),
+    previous_final numeric NOT NULL CHECK (previous_final >= 0),
+    recorded_by uuid,
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (meter_id, event_date),
+    FOREIGN KEY (meter_id, event_date) REFERENCES readings(meter_id, reading_date) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS tariffs (
     tariff_id text PRIMARY KEY,
     region_id text NOT NULL,

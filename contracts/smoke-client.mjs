@@ -16,7 +16,7 @@ export async function call(id, { as, body, period, query, status = 200, ...param
     url.searchParams.set('period', period)
   }
   for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, value)
-  const csv = id === 'importReadings'
+  const csv = id === 'importReadings' || id === 'importReadingsReport'
   if (body !== undefined && !csv) request(id, body)
   const headers = as ? { Authorization: 'Bearer ' + tokens[as] } : {}
   if (body !== undefined) headers['Content-Type'] = csv ? 'text/csv' : 'application/json'

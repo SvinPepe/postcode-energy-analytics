@@ -57,6 +57,11 @@ request('adminCreateTariff', admin.tariff)
 request('adminUpdateTariff', tariffInput)
 response('adminCreateTariff', { ...admin.tariff, unit: 'м³' }, 201)
 response('adminTariffs', [{ tariff_id, ...tariffInput, unit: 'м³' }])
+const metering = await example('metering')
+response('branchMeteringResources', metering.resources)
+request('recordMeterEvent', metering.event)
+response('importReadingsReport', metering.report)
+response('calculation', { ...bOct, meters: [{ ...bOct.meters[0], counter_events: [metering.event] }] })
 console.log(
   'OpenAPI и примеры карточек, расчётов А/Б, замера, заявки и административных форм прошли проверку.',
 )

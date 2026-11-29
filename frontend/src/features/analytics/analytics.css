@@ -1,5 +1,5 @@
 .muted {
-  color: #617268;
+  color: var(--muted);
   font-size: 13px;
 }
 .overview-controls h2 {
@@ -23,15 +23,15 @@
 .refresh {
   font: inherit;
   font-size: 13px;
-  border: 1px solid #bed0c3;
-  background: #fff;
-  color: #235a43;
+  border: 1px solid var(--control-stroke);
+  background: var(--surface);
+  color: var(--action);
   border-radius: 7px;
   padding: 9px 13px;
   cursor: pointer;
 }
 .refresh:hover {
-  background: #f1f6ed;
+  background: var(--blue-soft);
 }
 button:disabled {
   opacity: 0.55;
@@ -41,7 +41,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #53976d;
+  outline: 3px solid var(--action);
   outline-offset: 3px;
 }
 .mode-line {
@@ -56,23 +56,23 @@ summary:focus-visible {
   display: flex;
   gap: 3px;
   padding: 4px;
-  border: 1px solid #dae4d9;
+  border: 1px solid var(--stroke);
   border-radius: 9px;
-  background: #f5f8f2;
+  background: var(--surface-soft);
 }
 .metric-modes button {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #48614f;
+  color: var(--muted);
   padding: 9px 14px;
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 .metric-modes button[aria-pressed='true'] {
-  background: #245b40;
-  color: #fff;
+  background: var(--action);
+  color: var(--surface);
 }
 .overview-summary {
   display: grid;
@@ -82,9 +82,9 @@ summary:focus-visible {
 }
 .overview-summary > div {
   padding: 19px 22px;
-  border: 1px solid #d8e2d4;
+  border: 1px solid var(--stroke);
   border-radius: 12px;
-  background: #eaf0e3;
+  background: var(--blue-soft);
 }
 .overview-summary strong {
   display: block;
@@ -122,7 +122,7 @@ summary:focus-visible {
   vertical-align: top;
 }
 .resource-table thead th {
-  background: #f5f8f2;
+  background: var(--surface-soft);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -141,7 +141,7 @@ summary:focus-visible {
   padding: 0;
   flex: 0 0 16px;
   margin: 2px 0 0;
-  accent-color: #2d7047;
+  accent-color: var(--action);
 }
 .resource-choice small {
   margin-top: 4px;
@@ -153,7 +153,7 @@ summary:focus-visible {
 }
 .branch-name {
   display: block;
-  color: #254533;
+  color: var(--ink);
   font-size: 14px;
   margin-bottom: 5px;
 }
@@ -164,14 +164,14 @@ summary:focus-visible {
 }
 .attendance-context {
   max-width: 220px;
-  color: #7d7155;
+  color: var(--muted);
 }
 .quantity-button {
   background: none;
   border: none;
-  border-bottom: 1px dashed #568a63;
+  border-bottom: 1px dashed var(--action);
   padding: 0 0 2px;
-  color: #205b3a;
+  color: var(--action);
   font: inherit;
   font-size: 17px;
   font-weight: 650;
@@ -182,11 +182,11 @@ summary:focus-visible {
   margin-top: 3px;
 }
 .resource-selected {
-  background: #fafcf7;
+  background: var(--surface-soft);
 }
 .missing-value {
   display: inline-block;
-  color: #8a938a;
+  color: var(--muted);
   font-size: 12px;
   max-width: 115px;
 }
@@ -203,20 +203,20 @@ summary:focus-visible {
   display: inline-grid;
   place-items: center;
   border-radius: 50%;
-  background: #f0f4ec;
+  background: var(--surface-soft);
   font-size: 13px;
 }
 .first-rank {
-  background: #d7eac4;
-  color: #2c5b30;
+  background: var(--blue-selected);
+  color: var(--accent);
   font-weight: 700;
 }
 .unranked-badge,
 .synthetic-badge {
   display: inline-block;
   border-radius: 5px;
-  background: #f1eee5;
-  color: #776b4e;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
   padding: 3px 7px;
   font-size: 11px;
 }
@@ -229,11 +229,11 @@ summary:focus-visible {
   max-width: 220px;
 }
 .row-expanded {
-  background: #f0f5e9;
+  background: var(--blue-selected);
 }
 .detail-row > td {
   padding: 24px;
-  background: #f8faf4;
+  background: var(--surface-soft);
 }
 .detail-heading {
   display: flex;
@@ -283,7 +283,7 @@ summary:focus-visible {
 }
 .weather-main span {
   font-size: 12px;
-  color: #687661;
+  color: var(--muted);
 }
 .weather-card p {
   font-size: 13px;
@@ -291,8 +291,8 @@ summary:focus-visible {
 }
 .synthetic-badge {
   margin-top: 12px;
-  background: #edf3e7;
-  color: #5b7447;
+  background: var(--blue-soft);
+  color: var(--accent);
 }
 [aria-busy='true'] .resource-table {
   opacity: 0.6;
@@ -345,12 +345,12 @@ summary:focus-visible {
   .resource-table .branch-column {
     position: sticky;
     left: 0;
-    background: #fff;
+    background: var(--surface);
     z-index: 1;
     min-width: 185px;
   }
   .resource-table thead .branch-column {
-    background: #f5f8f2;
+    background: var(--surface-soft);
     z-index: 2;
   }
   .detail-row > td {

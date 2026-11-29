@@ -142,11 +142,11 @@ func calculate(ctx context.Context, tx *sql.Tx, key Key) (Calculation, error) {
 		return calc, err
 	}
 	for _, id := range ids {
-		readings, err := loadReadings(ctx, tx, id, start, end)
+		readings, events, err := loadReadings(ctx, tx, id, start, end)
 		if err != nil {
 			return calc, err
 		}
-		m, err := calculateMeter(id, readings, rates, start, end)
+		m, err := calculateMeter(id, readings, rates, start, end, events...)
 		if err != nil {
 			return calc, err
 		}
@@ -165,21 +165,28 @@ func calculate(ctx context.Context, tx *sql.Tx, key Key) (Calculation, error) {
 	return calc, nil
 }
 
-func loadReadings(ctx context.Context, tx *sql.Tx, id, start, end string) ([]Reading, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT reading_date::text,value::text FROM readings WHERE meter_id=$1 AND reading_date BETWEEN $2 AND $3 ORDER BY reading_date`, id, start, end)
+func loadReadings(ctx context.Context, tx *sql.Tx, id, start, end string) ([]Reading, []CounterEvent, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT r.reading_date::text,r.value::text,e.kind,e.previous_final::text
+ FROM readings r LEFT JOIN meter_events e ON (e.meter_id,e.event_date)=(r.meter_id,r.reading_date)
+ WHERE r.meter_id=$1 AND r.reading_date BETWEEN $2 AND $3 ORDER BY r.reading_date`, id, start, end)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	list := []Reading{}
+	var events []CounterEvent
 	for rows.Next() {
 		r := Reading{MeterID: id}
-		if err := rows.Scan(&r.Date, &r.Value); err != nil {
-			return nil, err
+		var kind, final sql.NullString
+		if err := rows.Scan(&r.Date, &r.Value, &kind, &final); err != nil {
+			return nil, nil, err
 		}
 		list = append(list, r)
+		if kind.Valid {
+			events = append(events, CounterEvent{MeterID: id, Date: r.Date, Kind: kind.String, PreviousFinal: final.String, NewInitial: r.Value})
+		}
 	}
-	return list, rows.Err()
+	return list, events, rows.Err()
 }
 
 func loadTariffs(ctx context.Context, tx *sql.Tx, k Key, unit, start, end string) ([]Tariff, error) {
@@ -203,12 +210,16 @@ func loadTariffs(ctx context.Context, tx *sql.Tx, k Key, unit, start, end string
 	return rates, rows.Err()
 }
 
-func calculateMeter(id string, readings []Reading, rates []Tariff, start, end string) (Contribution, error) {
-	m := Contribution{MeterID: id, Readings: readings, Tariffs: rates, Coverage: "complete", CostStatus: "complete"}
+func calculateMeter(id string, readings []Reading, rates []Tariff, start, end string, events ...CounterEvent) (Contribution, error) {
+	m := Contribution{MeterID: id, Readings: readings, Tariffs: rates, Events: events, Coverage: "complete", CostStatus: "complete"}
 	if len(readings) < 2 || readings[0].Date != start || readings[len(readings)-1].Date != end {
 		m.Coverage = "missing_reading"
 		m.CostStatus = "incomplete_quantity"
 		return m, nil
+	}
+	closingValues := make(map[string]string, len(events))
+	for _, event := range events {
+		closingValues[event.Date] = event.PreviousFinal
 	}
 	quantity, cost := decimal.Zero, decimal.Zero
 	for i := 1; i < len(readings); i++ {
@@ -217,7 +228,11 @@ func calculateMeter(id string, readings []Reading, rates []Tariff, start, end st
 		if err != nil {
 			return m, err
 		}
-		b, err := decimal.NewFromString(curr.Value)
+		current := curr.Value
+		if final, ok := closingValues[curr.Date]; ok {
+			current = final
+		}
+		b, err := decimal.NewFromString(current)
 		if err != nil {
 			return m, err
 		}

@@ -1,6 +1,6 @@
 const base = '/api/v1'
 
-function authHeaders() {
+export function authHeaders() {
   const token =
     typeof sessionStorage !== 'undefined'
       ? sessionStorage.getItem('energy.token')

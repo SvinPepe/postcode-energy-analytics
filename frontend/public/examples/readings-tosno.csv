@@ -1,0 +1,4 @@
+branch_id;meter_id;reading_date;reading_value;unit
+OPS-47-005;OPS-47-005-EL;2026-10-15;37527,1;kWh
+OPS-47-005;OPS-47-005-EL;2026-10-31;38127,1;kWh
+OPS-47-005;OPS-47-005-EL;2026-10-31;38127,1;m3
