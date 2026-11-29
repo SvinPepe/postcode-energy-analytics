@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +51,10 @@ func (f *fakeRegistry) Branch(_ context.Context, id string) (registry.Branch, er
 		return registry.Branch{}, sql.ErrNoRows
 	}
 	return b, nil
+}
+
+func (f *fakeRegistry) Catalog(_ context.Context) (registry.Catalog, error) {
+	return registry.Catalog{Resources: []registry.Resource{{ID: "water", Name: "Питьевая вода", Unit: "м³", UnitLabel: "м³"}}}, nil
 }
 
 func (f *fakeRegistry) Branches(_ context.Context, ids []string) ([]registry.Branch, error) {
@@ -120,20 +125,63 @@ type fakeUsage struct{}
 func (fakeUsage) Calculation(_ context.Context, k metering.Key) (metering.Calculation, error) {
 	return metering.Calculation{Key: k, ID: "calc-1", Unit: "м³", Coverage: "complete", CostStatus: "complete", Meters: []metering.Contribution{}}, nil
 }
-func (fakeUsage) Record(_ context.Context, _ string, _ []metering.Reading, _ bool) (metering.ImportResult, error) {
+
+// Usage echoes the branches it was asked for, so tests see the access scope.
+func (fakeUsage) Usage(_ context.Context, branches []string, resource, period string) ([]metering.MonthlyUsage, error) {
+	list := []metering.MonthlyUsage{}
+	for _, b := range branches {
+		list = append(list, metering.MonthlyUsage{Key: metering.Key{BranchID: b, ResourceID: resource, Period: period}})
+	}
+	return list, nil
+}
+func (fakeUsage) History(_ context.Context, branch, resource, from, _ string) ([]metering.MonthlyUsage, error) {
+	return []metering.MonthlyUsage{{Key: metering.Key{BranchID: branch, ResourceID: resource, Period: from}}}, nil
+}
+func (fakeUsage) Record(_ context.Context, author, _ string, readings []metering.Reading, _ bool) (metering.ImportResult, error) {
+	if author == "" {
+		return metering.ImportResult{}, errors.New("reading recorded without author")
+	}
+	if len(readings) == 1 && readings[0].MeterID == "decreasing" {
+		return metering.ImportResult{}, fmt.Errorf("%w: на 2026-09-30 записано 1240, введено 1230", metering.ErrOrder)
+	}
 	return metering.ImportResult{Inserted: 1}, nil
 }
 
 type fakeInsights struct{}
 
-func (fakeInsights) Alerts(_ context.Context, _ metering.Key) ([]analytics.Alert, error) {
-	return []analytics.Alert{}, nil
+// Alerts gives branch-a a not-evaluated card, branch-b a priced check and
+// branch-c a cheaper one; other branches have no meters.
+func (fakeInsights) Alerts(_ context.Context, k metering.Key) ([]analytics.Alert, error) {
+	price := func(v string) *string { return &v }
+	switch k.BranchID {
+	case "branch-a":
+		return []analytics.Alert{{Key: k, Queue: "insufficient_data"}}, nil
+	case "branch-b":
+		return []analytics.Alert{{Key: k, Queue: "check_consumption", Priority: price("302.40")}}, nil
+	case "branch-c":
+		return []analytics.Alert{{Key: k, Queue: "check_consumption", Priority: price("1200.00")}}, nil
+	}
+	return nil, sql.ErrNoRows
+}
+
+type fakeDemo struct{ resets *int }
+
+func (d fakeDemo) Reset(context.Context) error {
+	*d.resets++
+	return nil
 }
 
 type fakeWorks struct{}
 
 func (fakeWorks) List(_ context.Context, _ string) ([]operations.Work, error) {
 	return []operations.Work{}, nil
+}
+func (fakeWorks) ListBranches(_ context.Context, branches []string) ([]operations.Work, error) {
+	list := []operations.Work{}
+	for _, b := range branches {
+		list = append(list, operations.Work{BranchID: b})
+	}
+	return list, nil
 }
 func (fakeWorks) Get(_ context.Context, _, id string) (operations.Work, error) {
 	if id == "bad" {
@@ -148,12 +196,15 @@ func (fakeWorks) Assign(_ context.Context, branch, id, assignee, due string) (op
 	return operations.Work{ID: id, BranchID: branch, Status: "assigned", Assignee: &assignee, DueDate: &due}, nil
 }
 
+var demoResets int
+
 func newTestMux() http.Handler {
 	reg := &fakeRegistry{
 		actors: map[string]registry.Actor{
 			"u-emp": {UserID: "u-emp", Login: "employee", Role: "employee", BranchIDs: []string{"branch-b"}},
 			"u-mgr": {UserID: "u-mgr", Login: "manager", Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}},
 			"u-adm": {UserID: "u-adm", Login: "admin", Role: "admin", BranchIDs: []string{"branch-a", "branch-b"}},
+			"u-net": {UserID: "u-net", Login: "network", Role: "regional_manager", BranchIDs: []string{"OPS-23-001", "branch-a", "branch-b", "branch-c"}},
 		},
 		branches: map[string]registry.Branch{
 			"branch-a": {ID: "branch-a", Name: "Отделение А", Region: "77", Area: "120"},
@@ -163,11 +214,12 @@ func newTestMux() http.Handler {
 		bytes:  map[string][]byte{},
 	}
 	srv := Server{
-		Auth:     fakeAuth{"t-emp": "u-emp", "t-mgr": "u-mgr", "t-adm": "u-adm"},
+		Auth:     fakeAuth{"t-emp": "u-emp", "t-mgr": "u-mgr", "t-adm": "u-adm", "t-net": "u-net"},
 		Registry: reg,
 		Usage:    fakeUsage{},
 		Insights: fakeInsights{},
 		Works:    fakeWorks{},
+		Demo:     fakeDemo{resets: &demoResets},
 	}
 	mux := http.NewServeMux()
 	srv.Routes(mux)
@@ -224,6 +276,19 @@ func TestValidationAndPayloadLimits(t *testing.T) {
 	if res := doReq(h, "GET", "/api/v1/branches/branch-b/works/bad", "t-mgr", nil, ""); res.Code != 400 {
 		t.Fatalf("bad uuid = %d, want 400", res.Code)
 	}
+	// The actor is passed as author; a decreasing reading returns 409 with details.
+	if res := doReq(h, "PUT", "/api/v1/branches/branch-b/reading", "t-emp", []byte(`{"meter_id":"m","reading_date":"2026-10-31","value":"1"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("reading with author = %d, want 200 (%s)", res.Code, res.Body.String())
+	}
+	res := doReq(h, "PUT", "/api/v1/branches/branch-b/reading", "t-emp", []byte(`{"meter_id":"decreasing","reading_date":"2026-10-31","value":"1230"}`), "application/json")
+	if res.Code != 409 || !strings.Contains(res.Body.String(), "записано 1240") {
+		t.Fatalf("decreasing reading = %d %s, want 409 with previous value", res.Code, res.Body.String())
+	}
+	// Unknown API routes answer with JSON, not text/plain.
+	res = doReq(h, "GET", "/api/v1/does-not-exist", "", nil, "")
+	if res.Code != 404 || !strings.HasPrefix(res.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("unknown route = %d %q, want JSON 404", res.Code, res.Header().Get("Content-Type"))
+	}
 	// Oversized JSON body returns 413.
 	huge := `{"meter_id":"` + strings.Repeat("a", (2<<20)+100) + `","reading_date":"2026-10-31","value":"1"}`
 	if res := doReq(h, "PUT", "/api/v1/branches/branch-b/reading", "t-emp", []byte(huge), "application/json"); res.Code != 413 {
@@ -275,5 +340,68 @@ func TestPhotoLifecycleAndRBAC(t *testing.T) {
 	// Employee deletes own branch photo -> 204.
 	if delRes := doReq(h, "DELETE", "/api/v1/branches/branch-b/photos/"+photo.ID, "t-emp", nil, ""); delRes.Code != 204 {
 		t.Fatalf("delete photo = %d, want 204", delRes.Code)
+	}
+}
+
+func TestNetworkRoutesUseAccessScope(t *testing.T) {
+	h := newTestMux()
+	decodeList := func(res *httptest.ResponseRecorder, out any) {
+		t.Helper()
+		if res.Code != 200 {
+			t.Fatalf("status = %d %s", res.Code, res.Body.String())
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Cards of all accessible branches: priced checks by amount, then not-evaluated;
+	// a branch without meters is skipped instead of failing the whole list.
+	var cards []analytics.Alert
+	decodeList(doReq(h, "GET", "/api/v1/alerts?resource_id=water&period=2026-10", "t-net", nil, ""), &cards)
+	var order []string
+	for _, c := range cards {
+		order = append(order, c.BranchID+":"+c.Queue)
+	}
+	if strings.Join(order, ",") != "branch-c:check_consumption,branch-b:check_consumption,branch-a:insufficient_data" {
+		t.Fatalf("network alerts order = %v", order)
+	}
+
+	var usage []metering.MonthlyUsage
+	decodeList(doReq(h, "GET", "/api/v1/usage?resource_id=water&period=2026-10", "t-mgr", nil, ""), &usage)
+	if len(usage) != 2 || usage[0].BranchID != "branch-a" || usage[1].Period != "2026-10" {
+		t.Fatalf("network usage = %+v", usage)
+	}
+
+	var history []metering.MonthlyUsage
+	decodeList(doReq(h, "GET", "/api/v1/branches/branch-b/usage?resource_id=water&from=2026-01&to=2026-10", "t-emp", nil, ""), &history)
+	if len(history) != 1 || history[0].BranchID != "branch-b" {
+		t.Fatalf("history = %+v", history)
+	}
+	if res := doReq(h, "GET", "/api/v1/branches/branch-a/usage?resource_id=water&from=2026-01&to=2026-10", "t-emp", nil, ""); res.Code != 403 {
+		t.Fatalf("foreign history = %d, want 403", res.Code)
+	}
+
+	var works []operations.Work
+	decodeList(doReq(h, "GET", "/api/v1/works", "t-emp", nil, ""), &works)
+	if len(works) != 1 || works[0].BranchID != "branch-b" {
+		t.Fatalf("employee journal = %+v", works)
+	}
+
+	var catalog registry.Catalog
+	decodeList(doReq(h, "GET", "/api/v1/catalog", "t-emp", nil, ""), &catalog)
+	if len(catalog.Resources) != 1 || catalog.Resources[0].UnitLabel != "м³" {
+		t.Fatalf("catalog = %+v", catalog)
+	}
+}
+
+func TestDemoResetIsAdminOnly(t *testing.T) {
+	h := newTestMux()
+	before := demoResets
+	if res := doReq(h, "POST", "/api/v1/demo/reset", "t-mgr", nil, ""); res.Code != 403 || demoResets != before {
+		t.Fatalf("manager reset = %d, resets %d", res.Code, demoResets-before)
+	}
+	if res := doReq(h, "POST", "/api/v1/demo/reset", "t-adm", nil, ""); res.Code != 200 || demoResets != before+1 {
+		t.Fatalf("admin reset = %d %s, resets %d", res.Code, res.Body.String(), demoResets-before)
 	}
 }

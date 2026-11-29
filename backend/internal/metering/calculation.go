@@ -85,16 +85,32 @@ func aggregateMeters(calc Calculation) (Calculation, error) {
 
 // Read all contributing rows in a single snapshot, including tariff boundaries.
 func (s Store) Calculation(ctx context.Context, key Key) (Calculation, error) {
+	if key.BranchID == "" || key.ResourceID == "" {
+		return Calculation{Key: key, Meters: []Contribution{}}, ErrInvalid
+	}
+	if _, _, err := monthBounds(key.Period); err != nil {
+		return Calculation{Key: key, Meters: []Contribution{}}, err
+	}
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return Calculation{Key: key, Meters: []Contribution{}}, err
+	}
+	defer tx.Rollback()
+	calc, err := calculate(ctx, tx, key)
+	if err != nil {
+		return calc, err
+	}
+	return calc, tx.Commit()
+}
+
+// calculate runs inside the caller's transaction: a read-only snapshot for
+// Calculation, or the writing transaction that refreshes monthly_usage.
+func calculate(ctx context.Context, tx *sql.Tx, key Key) (Calculation, error) {
 	calc := Calculation{Key: key, Coverage: "complete", CostStatus: "complete", Meters: []Contribution{}}
 	start, end, err := monthBounds(key.Period)
 	if err != nil {
 		return calc, err
 	}
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return calc, err
-	}
-	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, "SELECT meter_id,unit FROM meters WHERE branch_id=$1 AND resource_id=$2 ORDER BY meter_id", key.BranchID, key.ResourceID)
 	if err != nil {
 		return calc, err
@@ -146,7 +162,7 @@ func (s Store) Calculation(ctx context.Context, key Key) (Calculation, error) {
 	}
 	digest := sha256.Sum256(raw)
 	calc.ID = fmt.Sprintf("calc-%x", digest[:12])
-	return calc, tx.Commit()
+	return calc, nil
 }
 
 func loadReadings(ctx context.Context, tx *sql.Tx, id, start, end string) ([]Reading, error) {

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch, onUnmounted } from 'vue'
+import Button from 'primevue/button'
 import { api, apiBlob, branchPath, number } from '../../api'
 
 const props = defineProps(['branches', 'role'])
@@ -9,7 +10,8 @@ const photoBranch = ref(props.branches[0]?.branch_id || ''),
   photos = ref([]),
   previews = ref({}),
   error = ref(''),
-  busy = ref(false)
+  busy = ref(false),
+  resetStatus = ref('')
 
 const canEditPhotos = () =>
   ['admin', 'branch_manager', 'employee'].includes(props.role)
@@ -67,6 +69,18 @@ watch(
 )
 
 onUnmounted(revokePreviews)
+async function resetDemo() {
+  if (!confirm('Вернуть показания и заявки отделений А и Б к исходному примеру?')) return
+  busy.value = true
+  resetStatus.value = ''
+  try {
+    resetStatus.value = (await api('/demo/reset', { method: 'POST' })).message
+  } catch (e) {
+    resetStatus.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
 
 async function upload(file) {
   if (!file || !photoBranch.value) return
@@ -131,6 +145,20 @@ async function removePhoto(id) {
       </tbody>
     </table>
     <p v-if="!branches.length">Нет доступных отделений.</p>
+  </div>
+  <div v-if="role === 'admin'" class="panel">
+    <h2>Демонстрационный пример</h2>
+    <p>
+      Возвращает показания отделений А и Б к исходным значениям и удаляет их
+      заявки. История исправлений показаний сохраняется.
+    </p>
+    <Button
+      label="Сбросить демо-данные"
+      severity="secondary"
+      :disabled="busy"
+      @click="resetDemo"
+    />
+    <p role="status">{{ resetStatus }}</p>
   </div>
   <div v-if="branches.length" class="panel">
     <div class="fields toolbar">

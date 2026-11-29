@@ -5,7 +5,7 @@ import { operations, request, response, example } from './validation.mjs'
 // The workflow creates a work order. Run it against a disposable Compose project.
 const base = process.env.API_URL || 'http://127.0.0.1:8080/api/v1'
 const tokens = {}
-async function call(id, { as, branch, work, body, period, status = 200 } = {}) {
+async function call(id, { as, branch, work, body, period, query, status = 200 } = {}) {
   const op = operations.get(id)
   const url = new URL(
     base + op.path.replace('{branch}', branch).replace('{work}', work),
@@ -14,6 +14,8 @@ async function call(id, { as, branch, work, body, period, status = 200 } = {}) {
     url.searchParams.set('resource_id', 'water')
     url.searchParams.set('period', period)
   }
+  for (const [key, value] of Object.entries(query || {}))
+    url.searchParams.set(key, value)
   const csv = id === 'importReadings'
   if (body !== undefined && !csv) request(id, body)
   const headers = as ? { Authorization: 'Bearer ' + tokens[as] } : {}
@@ -155,7 +157,53 @@ const cards = await call('alerts', oct)
 assert.equal(cards.length, 1)
 const [gold] = await example('alerts')
 assert.deepEqual({ ...cards[0], calculation_id: gold.calculation_id }, gold)
-assert.deepEqual(await call('alerts', { ...oct, branch: 'branch-a' }), [])
+const catalog = await call('catalog', { as: 'employee' })
+assert.deepEqual(catalog.resources.map((r) => r.resource_id), ['EL', 'GAS', 'HEAT', 'water'])
+assert.equal(catalog.resources.find((r) => r.resource_id === 'water').unit, 'м³')
+assert.deepEqual(catalog.branch_types.map((t) => t.id).sort(), ['district', 'rural', 'urban'])
+assert.equal(catalog.custom_fields.length, 4)
+const network = await call('networkUsage', { as: 'manager', period: '2026-10' })
+assert.deepEqual(
+  network.map((u) => [u.branch_id, u.quantity, u.cost_rub, u.quantity_per_m2]),
+  [
+    ['branch-a', '19', '1149.12', '0.1583'],
+    ['branch-b', '28', '1693.44', '0.1867'],
+  ],
+)
+const live = await call('calculation', oct)
+assert.equal(network[1].calculation_id, live.calculation_id)
+const months = await call('branchUsage', {
+  as: 'employee',
+  branch: 'branch-b',
+  query: { resource_id: 'water', from: '2026-09', to: '2026-10' },
+})
+assert.deepEqual(months.map((u) => u.quantity), ['20', '28'])
+const queue = await call('networkAlerts', { as: 'manager', period: '2026-10' })
+assert.deepEqual(
+  queue.map((c) => [c.branch_id, c.queue, c.priority_rub]),
+  [
+    ['branch-b', 'check_consumption', '302.40'],
+    ['branch-a', 'insufficient_data', null],
+  ],
+)
+await call('resetDemo', { as: 'manager', status: 403 })
+const [unrated] = await call('alerts', { ...oct, branch: 'branch-a' })
+assert.equal(unrated.queue, 'insufficient_data')
+assert.deepEqual(unrated.signals, [])
+assert.equal(unrated.priority_rub, null)
+const auth = { headers: { Authorization: 'Bearer ' + tokens.manager } }
+assert.equal(
+  (await fetch(base + '/branches/branch-b/calculation?period=2026-10', auth)).status,
+  400,
+)
+const origin = new URL(base).origin
+const page = await fetch(origin + '/')
+for (const header of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy'])
+  assert.ok(page.headers.get(header), 'missing ' + header)
+assert.equal((await fetch(origin + '/assets/')).status, 404)
+const unknownRoute = await fetch(base + '/does-not-exist')
+assert.equal(unknownRoute.status, 404)
+assert.match(unknownRoute.headers.get('content-type'), /application\/json/)
 if (process.argv.includes('--workflow')) {
   const newOrders = await Promise.all([
     call('requestWork', { ...b, body: payload }),
@@ -187,6 +235,15 @@ if (process.argv.includes('--workflow')) {
     })
     const changed = await call('calculation', oct)
     assert.equal(changed.quantity, '20')
+    const stored = await call('networkUsage', { as: 'manager', period: '2026-10' })
+    assert.equal(stored.find((u) => u.branch_id === 'branch-b').quantity, '20')
+    assert.equal((await call('networkWorks', { as: 'operations' })).length, 1)
+    const below = await call('recordReading', {
+      ...employee,
+      body: { ...recorded, value: '1230' },
+      status: 409,
+    })
+    assert.match(below.message, /на 2026-09-30 записано 1240, введено 1230/)
     const current = await call('work', { ...b, work: order.work_id })
     assert.deepEqual(current.original_basis, order.original_basis)
     assert.notEqual(
@@ -251,6 +308,19 @@ if (process.argv.includes('--workflow')) {
   )
   assert.equal(delRes.status, 204)
   assert.deepEqual(await call('listPhotos', { as: 'head', branch: 'branch-a' }), [])
+}
+if (process.argv.includes('--workflow')) {
+  // A reviewer's edits are undone by the admin reset.
+  await call('recordReading', {
+    as: 'employee',
+    branch: 'branch-b',
+    body: { ...recorded, value: '1262' },
+  })
+  const reset = await call('resetDemo', { as: 'admin' })
+  assert.match(reset.message, /восстановлены/)
+  assert.equal((await call('calculation', oct)).quantity, '28')
+  assert.equal((await call('networkUsage', { as: 'manager', period: '2026-10' }))[1].quantity, '28')
+  assert.deepEqual(await call('works', b), [])
 }
 console.log(
   'Пять ролей, область доступа и водный сценарий прошли проверку' +

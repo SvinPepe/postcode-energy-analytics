@@ -3,7 +3,7 @@ package operations
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -12,10 +12,16 @@ import (
 	"github.com/google/uuid"
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/metering"
+	"postcode.energy/backend/internal/migrate"
 )
 
 //go:embed schema.sql
 var Schema string
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var Migrations = migrate.MustLoad("operations", migrationFiles)
 
 type Work struct {
 	ID       string          `json:"work_id"`
@@ -30,6 +36,7 @@ type Work struct {
 
 type Manager interface {
 	List(context.Context, string) ([]Work, error)
+	ListBranches(context.Context, []string) ([]Work, error)
 	Get(context.Context, string, string) (Work, error)
 	Request(context.Context, metering.Key, string) (Work, error)
 	Assign(context.Context, string, string, string, string) (Work, error)
@@ -59,6 +66,22 @@ func (s Service) List(ctx context.Context, branch string) ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
+	return collect(rows)
+}
+
+// ListBranches is the journal across every branch the actor can open.
+func (s Service) ListBranches(ctx context.Context, branches []string) ([]Work, error) {
+	if len(branches) == 0 {
+		return []Work{}, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM work_orders WHERE branch_id = ANY($1) ORDER BY branch_id, work_id", branches)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows)
+}
+
+func collect(rows *sql.Rows) ([]Work, error) {
 	defer rows.Close()
 	list := []Work{}
 	for rows.Next() {
@@ -79,7 +102,7 @@ func (s Service) Get(ctx context.Context, branch, id string) (Work, error) {
 }
 
 func (s Service) Request(ctx context.Context, k metering.Key, alertID string) (Work, error) {
-	if k.BranchID == "" || k.ResourceID == "" || k.Period == "" || alertID != k.BranchID+"."+k.ResourceID+"."+k.Period {
+	if k.BranchID == "" || k.ResourceID == "" || k.Period == "" || alertID != analytics.AlertID(k) {
 		return Work{}, metering.ErrInvalid
 	}
 	existing, err := scan(s.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM work_orders WHERE branch_id=$1 AND alert_id=$2", k.BranchID, alertID))

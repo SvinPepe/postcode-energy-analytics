@@ -88,10 +88,21 @@ func TestAlerts(t *testing.T) {
 		t.Fatalf("unexpected golden alert: %+v", a)
 	}
 
-	// Non-benchmark branch returns empty list when quantity is present.
-	aAlerts, err := svc.Alerts(ctx, metering.Key{BranchID: "branch-a", ResourceID: "water", Period: "2026-10"})
-	if err != nil || len(aAlerts) != 0 {
+	// A branch without comparison basis gets an explicit not-evaluated card, not "no excess".
+	aKey := metering.Key{BranchID: "branch-a", ResourceID: "water", Period: "2026-10"}
+	aAlerts, err := svc.Alerts(ctx, aKey)
+	if err != nil || len(aAlerts) != 1 || aAlerts[0].Queue != "insufficient_data" || aAlerts[0].ID != AlertID(aKey) ||
+		len(aAlerts[0].Signals) != 0 || aAlerts[0].Priority != nil || aAlerts[0].Effect != nil {
 		t.Fatalf("branch-a Alerts = %+v, %v", aAlerts, err)
+	}
+
+	// A benchmark with too short a history and no peer group is not evaluated either.
+	short := bench
+	short.History, short.PreviousPeers, short.CurrentPeers = nil, nil, nil
+	thin := svc
+	thin.Benchmarks = []Benchmarks{short}
+	if got, err := thin.Alerts(ctx, octKey); err != nil || len(got) != 1 || got[0].Queue != "insufficient_data" {
+		t.Fatalf("thin benchmark Alerts = %+v, %v", got, err)
 	}
 
 	// Corrected quantity down to 20 clears consumption alert.
