@@ -100,10 +100,11 @@ func run() error {
 	reg := registry.Store{DB: pool, PhotoDir: filepath.Join(stateDir, "data", "public", "branches"), RefreshBranch: metering.RefreshBranch}
 	usage := metering.Store{DB: pool}
 	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}}
+	overview := analytics.OverviewService{DB: pool, Directory: reg, Usage: usage, Insights: insights}
 	works := operations.Service{DB: pool, Insights: insights}
 	server := api.Server{
 		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
-		Insights: insights, Works: works, Demo: demo{db: pool, seed: seed},
+		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 	}
 
 	mux := http.NewServeMux()
@@ -208,7 +209,10 @@ func (d demo) Reset(ctx context.Context) error {
 		migrate.WriteLock,
 		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3')",
 		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3'))",
+		"DELETE FROM monthly_attendance WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3') AND period IN ('2026-09','2026-10') AND source='synthetic_demo'",
+		"DELETE FROM monthly_weather WHERE region_id='77' AND period IN ('2026-09','2026-10') AND source='synthetic_demo'",
 		string(d.seed),
+		analytics.Demo,
 	} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
@@ -229,7 +233,7 @@ func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.
 	if _, err := tx.Exec(ctx, migrate.WriteLock); err != nil {
 		return err
 	}
-	for _, ddl := range []string{"CREATE SCHEMA IF NOT EXISTS energy", "SET LOCAL search_path TO energy, public", registry.Schema, metering.Schema, operations.Schema} {
+	for _, ddl := range []string{"CREATE SCHEMA IF NOT EXISTS energy", "SET LOCAL search_path TO energy, public", registry.Schema, metering.Schema, operations.Schema, analytics.Schema} {
 		if _, err := tx.Exec(ctx, ddl); err != nil {
 			return err
 		}
@@ -237,10 +241,16 @@ func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.
 	if err := registry.ImportArchive(ctx, tx, archive, os.Getenv("ARCHIVE_DEMO_PASSWORD")); err != nil {
 		return err
 	}
+	if err := analytics.ImportArchive(ctx, tx, archive); err != nil {
+		return err
+	}
 	if err := prepareDemoOwners(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, string(seed)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, analytics.Demo); err != nil {
 		return err
 	}
 	for _, acct := range registry.DemoAccounts {

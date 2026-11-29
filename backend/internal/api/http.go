@@ -36,6 +36,7 @@ type Server struct {
 	Usage    metering.Service
 	Tariffs  metering.TariffAdmin
 	Insights analytics.Reader
+	Overview analytics.OverviewReader
 	Works    operations.Manager
 	Demo     Resetter
 }
@@ -217,6 +218,7 @@ func (s Server) Routes(mux *http.ServeMux) {
 		}{a, a.Allows(registry.Administer, "")}, nil
 	}))
 	s.adminRoutes(mux, root+"/admin")
+	s.analyticsRoutes(mux, root)
 	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		q := r.URL.Query()
 		return s.Registry.Branches(ctx, a.BranchIDs, registry.BranchFilter{RegionID: q.Get("region_id"), TypeID: q.Get("type_id")})
