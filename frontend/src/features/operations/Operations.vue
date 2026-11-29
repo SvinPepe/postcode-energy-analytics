@@ -1,4 +1,5 @@
 <script setup>
+import SectionIcon from '../../SectionIcon.vue'
 import { ref, onMounted } from 'vue'
 import Button from 'primevue/button'
 import { api, branchPath, resourceTitle, money, number } from '../../api'
@@ -69,19 +70,18 @@ async function assign(w) {
 onMounted(() => load().catch((e) => (error.value = e.message)))
 </script>
 <template>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <div v-if="loaded && !works.length" class="panel">
+  <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+  <div v-if="loaded && !works.length" class="panel empty-panel">
+    <div class="empty-icon"><SectionIcon name="Эксплуатация" /></div>
     <h2>Заявок пока нет</h2>
-    <p>
-      Здесь появится заявка, когда региональный менеджер запросит проверку в
-      разделе «Аналитика».
-    </p>
+    <p v-if="role === 'regional_manager'">Запросите проверку по отклонению в разделе «Аналитика».</p>
+    <p v-else>Запросы на проверку этого отделения создаёт региональный менеджер.</p>
   </div>
   <article v-for="w in works" :key="w.work_id" class="panel">
-    <small
-      >{{ w.status === 'requested' ? 'Ожидает назначения' : 'Назначена' }} ·
-      {{ w.original_basis.period }}</small
-    >
+    <small :class="['status', w.status === 'requested' ? 'status-warning' : 'status-success']">
+      {{ w.status === 'requested' ? 'Ожидает назначения' : 'Назначена' }} · {{ w.original_basis.period }}
+    </small>
+    <small v-if="w.alert_id.startsWith('demo-ops-')" class="status demo-order">Демо-заявка</small>
     <h2>Проверка · {{ resourceTitle(w.original_basis.resource_id) }}</h2>
     <p>{{ w.original_basis.recommendation }}</p>
     <div class="metrics">
@@ -119,7 +119,11 @@ onMounted(() => load().catch((e) => (error.value = e.message)))
           type="date"
           v-model="forms[w.work_id].due_date"
           required /></label
-      ><Button label="Назначить" type="submit" :disabled="busy" />
+      ><Button :label="w.status === 'assigned' ? 'Изменить назначение' : 'Назначить'" type="submit" :disabled="busy" />
     </form>
   </article>
 </template>
+
+<style scoped>
+.demo-order { margin-inline-start: 6px; }
+</style>

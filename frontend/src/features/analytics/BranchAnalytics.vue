@@ -121,7 +121,7 @@ async function request(card) {
 }
 </script>
 <template>
-  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
   <div v-if="loaded" class="panel">
     <div class="fields toolbar">
       <h2>
@@ -140,7 +140,7 @@ async function request(card) {
         }}</strong>
       </div>
     </div>
-    <p v-if="tariffGrowthExplained">
+    <p v-if="tariffGrowthExplained" class="notice">
       Расход снизился с {{ number(series[0].quantity) }} до
       {{ number(series[1].quantity) }} {{ series[1].unit }}. Рост платы
       объясняется увеличением тарифа в периоде {{ series[1].period }}.
@@ -148,7 +148,9 @@ async function request(card) {
     <p v-if="!cards.length">Запрос проверки по этому периоду не требуется.</p>
   </div>
   <article v-for="card in cards" :key="card.alert_id" class="panel">
-    <small>{{ queueTitles[card.queue] || card.queue }}</small>
+    <small :class="['status', { 'status-warning': card.queue === 'check_consumption' }]">
+      {{ queueTitles[card.queue] || card.queue }}
+    </small>
     <h2>{{ card.recommendation }}</h2>
     <template v-if="card.queue !== 'insufficient_data'">
       <p v-if="card.priority_rub !== null">
@@ -184,7 +186,7 @@ async function request(card) {
         </tr>
       </tbody>
     </table>
-    <p v-if="card.possible_effect">
+    <p v-if="card.possible_effect" class="notice">
       Возможный эффект: {{ money(card.possible_effect.rub_per_month) }} за
       месяц. {{ card.possible_effect.assumption }}
     </p>

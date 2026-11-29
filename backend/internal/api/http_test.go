@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -126,6 +127,16 @@ func (f *fakeRegistry) DeletePhoto(_ context.Context, branch, photoID string) er
 }
 
 type fakeUsage struct{}
+
+func (fakeUsage) Resources(context.Context, string) ([]metering.BranchResource, error) {
+	return []metering.BranchResource{}, nil
+}
+func (fakeUsage) ImportCSV(context.Context, string, string, io.Reader) (metering.ImportReport, error) {
+	return metering.ImportReport{}, nil
+}
+func (fakeUsage) RecordEvent(context.Context, string, string, metering.CounterEvent) (metering.ImportResult, error) {
+	return metering.ImportResult{}, nil
+}
 
 func (fakeUsage) Calculation(_ context.Context, k metering.Key) (metering.Calculation, error) {
 	return metering.Calculation{Key: k, ID: "calc-1", Unit: "м³", Coverage: "complete", CostStatus: "complete", Meters: []metering.Contribution{}}, nil

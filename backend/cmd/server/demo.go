@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	_ "embed"
 
 	"github.com/fastschema/fastschema/db"
 	"github.com/fastschema/fastschema/fs"
 )
+
+//go:embed demo_works.sql
+var demoWorks string
 
 // The registry requires named owners for branch_details. These fictional owner
 // records are inactive and have no password or grants; the five existing demo

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/encoding/charmap"
+
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
@@ -26,6 +28,17 @@ func TestParseCSV(t *testing.T) {
 		if _, err := ParseCSV(strings.NewReader(raw), "branch-b"); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("expected ErrInvalid for %q, got %v", raw, err)
 		}
+	}
+}
+
+func TestParseExcelCSVWindows1251(t *testing.T) {
+	data, err := charmap.Windows1251.NewEncoder().String("branch_id;meter_id;reading_date;reading_value;unit\r\nbranch-b;прибор;2026-10-31;12,50;m3\r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ParseCSV(strings.NewReader(data), "branch-b")
+	if err != nil || len(rows) != 1 || rows[0].MeterID != "прибор" || rows[0].Value != "12.50" {
+		t.Fatalf("Windows-1251 CSV = %+v, %v", rows, err)
 	}
 }
 
@@ -64,7 +77,7 @@ func TestRecordSQL(t *testing.T) {
 		}
 		q.WillReturnRows(rows)
 	}
-	const previous, next = "reading_date<\\$2 ORDER BY reading_date DESC", "reading_date>\\$2 ORDER BY reading_date LIMIT"
+	const previous, next = "reading_date<\\$2", "r.reading_date>\\$2 ORDER BY r.reading_date LIMIT"
 	neighbor := func(query string, row ...string) {
 		q := mock.ExpectQuery(query).WithArgs("water-b-01", "2026-10-31")
 		if row == nil {
@@ -216,11 +229,11 @@ func TestCalculationSQLGuards(t *testing.T) {
 		WithArgs("branch-b", "water", "м³", "2026-09-30", "2026-10-31").
 		WillReturnRows(sqlmock.NewRows([]string{"tariff_id", "rate", "valid_from", "valid_until", "source", "consumer_category", "includes_vat"}).
 			AddRow("msk-water-oct", "60.48", "2026-10-01", "2027-01-01", "https://mos.ru", "Прочие потребители", false))
-	mock.ExpectQuery("SELECT reading_date::text,value::text FROM readings").
+	mock.ExpectQuery("SELECT r.reading_date::text,r.value::text,e.kind,e.previous_final::text").
 		WithArgs("water-b-01", "2026-09-30", "2026-10-31").
-		WillReturnRows(sqlmock.NewRows([]string{"reading_date", "value"}).
-			AddRow("2026-09-30", "1240").
-			AddRow("2026-10-31", "1268"))
+		WillReturnRows(sqlmock.NewRows([]string{"reading_date", "value", "kind", "previous_final"}).
+			AddRow("2026-09-30", "1240", nil, nil).
+			AddRow("2026-10-31", "1268", nil, nil))
 	mock.ExpectCommit()
 
 	calc, err := s.Calculation(ctx, Key{"branch-b", "water", "2026-10"})
