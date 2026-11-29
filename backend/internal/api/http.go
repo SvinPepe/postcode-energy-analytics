@@ -32,7 +32,9 @@ type Resetter interface {
 type Server struct {
 	Auth     Authenticator
 	Registry registry.Repository
+	Admin    registry.AdminRepository
 	Usage    metering.Service
+	Tariffs  metering.TariffAdmin
 	Insights analytics.Reader
 	Works    operations.Manager
 	Demo     Resetter
@@ -70,7 +72,8 @@ func failure(w http.ResponseWriter, err error) {
 		status, msg = http.StatusNotFound, "Запись не найдена"
 	case errors.Is(err, metering.ErrInvalid), errors.Is(err, registry.ErrInvalid):
 		status, msg = http.StatusBadRequest, "Проверьте поля запроса"
-	case errors.Is(err, metering.ErrConflict), errors.Is(err, metering.ErrOrder):
+	case errors.Is(err, metering.ErrConflict), errors.Is(err, metering.ErrOrder),
+		errors.Is(err, registry.ErrConflict), errors.Is(err, metering.ErrTariffConflict):
 		status, msg = http.StatusConflict, err.Error()
 	default:
 		log.Printf("API: %v", err)
@@ -111,6 +114,10 @@ func (s Server) authorize(w http.ResponseWriter, r *http.Request, action registr
 }
 
 func (s Server) protect(action registry.Action, h handler) http.HandlerFunc {
+	return s.protectStatus(action, http.StatusOK, h)
+}
+
+func (s Server) protectStatus(action registry.Action, status int, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := s.authorize(w, r, action, 2<<20)
 		if !ok {
@@ -121,7 +128,7 @@ func (s Server) protect(action registry.Action, h handler) http.HandlerFunc {
 			failure(w, err)
 			return
 		}
-		respond(w, http.StatusOK, result)
+		respond(w, status, result)
 	}
 }
 
@@ -203,7 +210,13 @@ func (s Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		failure(w, HTTPError{http.StatusNotFound, "Маршрут API не найден"})
 	})
-	mux.HandleFunc("GET "+root+"/me", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) { return a, nil }))
+	mux.HandleFunc("GET "+root+"/me", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) {
+		return struct {
+			registry.Actor
+			CanAdminister bool `json:"can_administer"`
+		}{a, a.Allows(registry.Administer, "")}, nil
+	}))
+	s.adminRoutes(mux, root+"/admin")
 	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		q := r.URL.Query()
 		return s.Registry.Branches(ctx, a.BranchIDs, registry.BranchFilter{RegionID: q.Get("region_id"), TypeID: q.Get("type_id")})

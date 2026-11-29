@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -55,29 +56,58 @@ const branchJoins = ` FROM branches b
  LEFT JOIN branch_details d ON d.branch_id=b.branch_id
  LEFT JOIN branch_types t ON t.type_id=d.type_id`
 
+type rowScanner interface{ Scan(...any) error }
+
+type branchCardData struct {
+	BranchCard
+	employeeID, managerID *string
+}
+
 func (s Store) Branch(ctx context.Context, id string) (BranchCard, error) {
-	b := BranchCard{OpeningHours: []OpeningHour{}, Equipment: []Equipment{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT `+branchSummaryColumns+`,
- COALESCE(d.address,''),d.floors,COALESCE(e.display_name,''),COALESCE(m.display_name,''),
- b.consumer_category,b.includes_vat`+branchJoins+`
- LEFT JOIN archive_users e ON e.external_id=d.employee_id
- LEFT JOIN archive_users m ON m.external_id=d.manager_id
- WHERE b.branch_id=$1`, id).Scan(&b.ID, &b.Name, &b.Region, &b.Area, &b.RegionName, &b.TypeID, &b.TypeName,
-		&b.Address, &b.Floors, &b.EmployeeName, &b.ManagerName, &b.ConsumerCategory, &b.IncludesVAT)
+	card, err := s.readCard(ctx, id)
+	return card.BranchCard, err
+}
+
+func (s Store) readCard(ctx context.Context, id string) (branchCardData, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return BranchCard{}, err
+		return branchCardData{}, err
 	}
-	if err := s.loadOpeningHours(ctx, &b); err != nil {
-		return BranchCard{}, err
+	defer tx.Rollback()
+	card, err := loadCard(ctx, tx, id)
+	if err != nil {
+		return branchCardData{}, err
 	}
-	if err := s.loadEquipment(ctx, &b); err != nil {
-		return BranchCard{}, err
+	return card, tx.Commit()
+}
+
+func loadCard(ctx context.Context, tx *sql.Tx, id string) (branchCardData, error) {
+	b := branchCardData{BranchCard: BranchCard{OpeningHours: []OpeningHour{}, Equipment: []Equipment{}}}
+	err := tx.QueryRowContext(ctx, `SELECT `+branchSummaryColumns+`,
+ COALESCE(d.address,''),d.floors,COALESCE(e.display_name,ue.username,''),COALESCE(m.display_name,um.username,''),
+ b.consumer_category,b.includes_vat,ue.id::text,um.id::text`+branchJoins+`
+ LEFT JOIN archive_users old_e ON old_e.external_id=d.employee_id
+ LEFT JOIN archive_users old_m ON old_m.external_id=d.manager_id
+ LEFT JOIN public.users ue ON ue.id=COALESCE(d.employee_user_id,old_e.user_id)
+ LEFT JOIN public.users um ON um.id=COALESCE(d.manager_user_id,old_m.user_id)
+ LEFT JOIN archive_users e ON e.user_id=ue.id
+ LEFT JOIN archive_users m ON m.user_id=um.id
+ WHERE b.branch_id=$1`, id).Scan(&b.ID, &b.Name, &b.Region, &b.Area, &b.RegionName, &b.TypeID, &b.TypeName,
+		&b.Address, &b.Floors, &b.EmployeeName, &b.ManagerName, &b.ConsumerCategory, &b.IncludesVAT, &b.employeeID, &b.managerID)
+	if err != nil {
+		return branchCardData{}, err
+	}
+	if err := loadOpeningHours(ctx, tx, &b.BranchCard); err != nil {
+		return branchCardData{}, err
+	}
+	if err := loadEquipment(ctx, tx, &b.BranchCard); err != nil {
+		return branchCardData{}, err
 	}
 	return b, nil
 }
 
-func (s Store) loadOpeningHours(ctx context.Context, b *BranchCard) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT iso_weekday,left(opens_at::text,5),left(closes_at::text,5)
+func loadOpeningHours(ctx context.Context, tx *sql.Tx, b *BranchCard) error {
+	rows, err := tx.QueryContext(ctx, `SELECT iso_weekday,left(opens_at::text,5),left(closes_at::text,5)
  FROM opening_hours WHERE branch_id=$1 ORDER BY iso_weekday`, b.ID)
 	if err != nil {
 		return err
@@ -93,8 +123,8 @@ func (s Store) loadOpeningHours(ctx context.Context, b *BranchCard) error {
 	return rows.Err()
 }
 
-func (s Store) loadEquipment(ctx context.Context, b *BranchCard) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.equipment_id,e.equipment_type,t.name,e.label,e.active
+func loadEquipment(ctx context.Context, tx *sql.Tx, b *BranchCard) error {
+	rows, err := tx.QueryContext(ctx, `SELECT e.equipment_id,e.equipment_type,t.name,e.label,e.active
  FROM equipment e JOIN equipment_types t ON t.equipment_type=e.equipment_type
  WHERE e.branch_id=$1 ORDER BY e.equipment_id COLLATE "C"`, b.ID)
 	if err != nil {

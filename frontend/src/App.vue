@@ -7,7 +7,9 @@ import Registry from './features/registry/Registry.vue'
 import Metering from './features/metering/Metering.vue'
 import Analytics from './features/analytics/Analytics.vue'
 import Operations from './features/operations/Operations.vue'
+import Admin from './features/admin/Admin.vue'
 
+const adminSection = 'Администрирование'
 const sections = {
   Реестр: Registry,
   Учёт: Metering,
@@ -16,7 +18,9 @@ const sections = {
 }
 const account = ref(null),
   branches = ref([]),
+  catalog = ref(null),
   selected = ref(''),
+  registryBranch = ref(''),
   section = ref('Реестр')
 const login = ref('manager'),
   password = ref(''),
@@ -24,6 +28,7 @@ const login = ref('manager'),
   busy = ref(false)
 
 const subtitle = computed(() => {
+  if (section.value === adminSection) return ''
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value !== 'Реестр') {
     const active = branches.value.find((b) => b.branch_id === selected.value)
@@ -36,15 +41,32 @@ const subtitle = computed(() => {
 })
 
 async function load() {
-  const [actor, list, catalog] = await Promise.all([
+  const [actor, list, nextCatalog] = await Promise.all([
     api('/me'),
     api('/branches'),
     api('/catalog'),
   ])
-  setCatalog(catalog)
+  updateDirectory(list, nextCatalog)
   account.value = actor
+}
+function updateDirectory(list, nextCatalog) {
+  setCatalog(nextCatalog)
+  catalog.value = nextCatalog
   branches.value = list
-  selected.value = list[0]?.branch_id || ''
+  if (!list.some((branch) => branch.branch_id === selected.value)) {
+    selected.value = list[0]?.branch_id || ''
+  }
+}
+async function refreshDirectory(nextCatalog) {
+  const [list, current] = await Promise.all([
+    api('/branches'),
+    nextCatalog || api('/catalog'),
+  ])
+  updateDirectory(list, current)
+}
+function openRegistryCard(id) {
+  registryBranch.value = id
+  section.value = 'Реестр'
 }
 async function enter() {
   busy.value = true
@@ -68,7 +90,9 @@ function logout() {
   sessionStorage.removeItem('energy.token')
   account.value = null
   branches.value = []
+  catalog.value = null
   selected.value = ''
+  registryBranch.value = ''
   section.value = 'Реестр'
   error.value = ''
 }
@@ -135,7 +159,7 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
     ><nav aria-label="Разделы">
       <div class="bar tabs">
         <button
-          v-for="(_, name) in sections"
+          v-for="name in account.can_administer ? [...Object.keys(sections), adminSection] : Object.keys(sections)"
           :key="name"
           :aria-current="section === name ? 'page' : undefined"
           @click="section = name"
@@ -147,10 +171,10 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
     <main class="workspace">
       <div class="heading">
         <div>
-          <small>{{ subtitle }}</small>
+          <small v-if="subtitle">{{ subtitle }}</small>
           <h1>{{ section }}</h1>
         </div>
-        <label v-if="branches.length && section !== 'Реестр'"
+        <label v-if="branches.length && section !== 'Реестр' && section !== adminSection"
           >Отделение<select v-model="selected">
             <option
               v-for="b in branches"
@@ -162,7 +186,14 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
           </select></label
         >
       </div>
-      <div v-if="section !== 'Реестр' && !selected" class="panel">
+      <Admin
+        v-if="section === adminSection && account.can_administer"
+        :branches="branches"
+        :catalog="catalog"
+        :refresh-directory="refreshDirectory"
+        @open-branch="openRegistryCard"
+      />
+      <div v-else-if="section !== 'Реестр' && !selected" class="panel">
         <p>Нет доступных отделений для выбранного пользователя.</p>
       </div>
       <component
@@ -171,6 +202,8 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :initial-branch="registryBranch"
+        :can-administer="account.can_administer"
         :role="account.role"
         @open="
           (id) => {

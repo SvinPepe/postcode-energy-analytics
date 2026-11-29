@@ -1,6 +1,9 @@
 package registry
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 type Option struct {
 	ID   string `json:"id"`
@@ -29,8 +32,12 @@ type Catalog struct {
 	CustomFields   []FieldDefinition `json:"custom_fields"`
 }
 
-func (s Store) options(ctx context.Context, query string) ([]Option, error) {
-	rows, err := s.DB.QueryContext(ctx, query)
+type catalogReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func options(ctx context.Context, db catalogReader, query string) ([]Option, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +54,10 @@ func (s Store) options(ctx context.Context, query string) ([]Option, error) {
 }
 
 func (s Store) Catalog(ctx context.Context) (Catalog, error) {
+	return loadCatalog(ctx, s.DB)
+}
+
+func loadCatalog(ctx context.Context, db catalogReader) (Catalog, error) {
 	var c Catalog
 	var err error
 	for _, q := range []struct {
@@ -58,11 +69,11 @@ func (s Store) Catalog(ctx context.Context) (Catalog, error) {
 		{&c.EquipmentTypes, "SELECT equipment_type,name FROM equipment_types ORDER BY equipment_type"},
 		{&c.WorkTypes, "SELECT work_type,name FROM work_types ORDER BY work_type"},
 	} {
-		if *q.into, err = s.options(ctx, q.query); err != nil {
+		if *q.into, err = options(ctx, db, q.query); err != nil {
 			return c, err
 		}
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT resource_id,name,unit,unit_label,reading_step::text FROM resources ORDER BY resource_id")
+	rows, err := db.QueryContext(ctx, "SELECT resource_id,name,unit,unit_label,reading_step::text FROM resources ORDER BY resource_id")
 	if err != nil {
 		return c, err
 	}
@@ -78,7 +89,7 @@ func (s Store) Catalog(ctx context.Context) (Catalog, error) {
 	if err := rows.Err(); err != nil {
 		return c, err
 	}
-	fields, err := s.DB.QueryContext(ctx, "SELECT field_id,label,value_type FROM custom_field_definitions ORDER BY field_id")
+	fields, err := db.QueryContext(ctx, "SELECT field_id,label,value_type FROM custom_field_definitions ORDER BY field_id")
 	if err != nil {
 		return c, err
 	}

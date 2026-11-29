@@ -1,44 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { operations, request, response, example } from './validation.mjs'
+import { response, example } from './validation.mjs'
+import { base, call, tokens } from './smoke-client.mjs'
 
 // The workflow creates a work order. Run it against a disposable Compose project.
-const base = process.env.API_URL || 'http://127.0.0.1:8080/api/v1'
-const tokens = {}
-async function call(id, { as, branch, work, body, period, query, status = 200 } = {}) {
-  const op = operations.get(id)
-  const url = new URL(
-    base + op.path.replace('{branch}', branch).replace('{work}', work),
-  )
-  if (period) {
-    url.searchParams.set('resource_id', 'water')
-    url.searchParams.set('period', period)
-  }
-  for (const [key, value] of Object.entries(query || {}))
-    url.searchParams.set(key, value)
-  const csv = id === 'importReadings'
-  if (body !== undefined && !csv) request(id, body)
-  const headers = as ? { Authorization: 'Bearer ' + tokens[as] } : {}
-  if (body !== undefined)
-    headers['Content-Type'] = csv ? 'text/csv' : 'application/json'
-  const res = await fetch(url, {
-    method: op.method,
-    headers,
-    body: csv ? body : JSON.stringify(body),
-  })
-  const data = await res.json()
-  assert.equal(
-    res.status,
-    status,
-    op.method +
-      ' ' +
-      url.pathname +
-      ' ' +
-      JSON.stringify(id === 'login' ? 'login' : data),
-  )
-  if (op.responses[status]?.content) response(id, data, status)
-  return data
-}
 const roles = {
   employee: 'employee',
   head: 'branch_manager',
@@ -58,6 +23,7 @@ for (const [login, role] of Object.entries(roles)) {
   tokens[login] = session.data.token
   const me = await call('me', { as: login })
   assert.equal(me.role, role)
+  assert.equal(me.can_administer, login === 'admin')
   const listed = await call('branches', { as: login })
   assert.deepEqual(
     listed.map((b) => b.branch_id),
@@ -122,6 +88,7 @@ if (process.argv.includes('--archive-disabled')) {
     tokens[login] = session.data.token
     const me = await call('me', { as: login })
     assert.equal(me.role, role)
+    assert.equal(me.can_administer, false)
     const listed = await call('branches', { as: login })
     assert.equal(listed.length, count)
     assert.deepEqual(listed.map((branch) => branch.branch_id), me.branch_ids)
