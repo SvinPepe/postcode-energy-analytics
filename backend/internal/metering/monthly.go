@@ -78,23 +78,9 @@ func refresh(ctx context.Context, tx *sql.Tx, keys []Key) error {
 // RefreshAll rebuilds monthly_usage from all readings. Bootstrap and the demo
 // reset call it after loading seeds, archive data or tariffs.
 func RefreshAll(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT m.branch_id, m.resource_id, to_char(d.day, 'YYYY-MM')
+	keys, err := monthlyKeys(ctx, tx, `SELECT DISTINCT m.branch_id, m.resource_id, to_char(d.day, 'YYYY-MM')
  FROM readings r JOIN meters m USING (meter_id)
  CROSS JOIN LATERAL (VALUES (r.reading_date), (r.reading_date + 1)) AS d(day)`)
-	if err != nil {
-		return err
-	}
-	var keys []Key
-	for rows.Next() {
-		var k Key
-		if err := rows.Scan(&k.BranchID, &k.ResourceID, &k.Period); err != nil {
-			rows.Close()
-			return err
-		}
-		keys = append(keys, k)
-	}
-	err = rows.Err()
-	rows.Close()
 	if err != nil {
 		return err
 	}
@@ -102,6 +88,33 @@ func RefreshAll(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	return refresh(ctx, tx, keys)
+}
+
+// RefreshBranch reprices stored months after a change to the branch's tariff
+// attributes. The caller holds the write lock and owns the transaction.
+func RefreshBranch(ctx context.Context, tx *sql.Tx, branch string) error {
+	keys, err := monthlyKeys(ctx, tx, `SELECT branch_id,resource_id,period FROM monthly_usage WHERE branch_id=$1`, branch)
+	if err != nil {
+		return err
+	}
+	return refresh(ctx, tx, keys)
+}
+
+func monthlyKeys(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]Key, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []Key
+	for rows.Next() {
+		var k Key
+		if err := rows.Scan(&k.BranchID, &k.ResourceID, &k.Period); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
 }
 
 const monthlyColumns = `u.branch_id,u.resource_id,u.period,u.unit,u.quantity::text,u.cost_rub::text,u.coverage,u.cost_status,u.calculation_id,

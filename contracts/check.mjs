@@ -35,6 +35,24 @@ request('assignWork', await example('assignment'))
 request('recordReading', await example('reading'))
 response('listPhotos', await example('photos'))
 for (const card of await example('branch-cards')) response('branch', card)
+const admin = await example('admin')
+const { branch_id, ...branchInput } = admin.branch
+request('adminCreateBranch', admin.branch)
+request('adminUpdateBranch', branchInput)
+response('adminBranch', { branch_id, ...branchInput })
+response('adminCreateBranch', admin.branch, 201)
+request('adminSetBranchAccess', { branch_ids: [] })
+response('adminSetBranchAccess', { ...admin.user, branch_ids: [] })
+response('adminUsers', [admin.user])
+for (const { id, ...fields } of Object.values(admin.catalog)) {
+  request('adminCreateCatalogEntry', { id, ...fields })
+  request('adminUpdateCatalogEntry', fields)
+}
+const { tariff_id, ...tariffInput } = admin.tariff
+request('adminCreateTariff', admin.tariff)
+request('adminUpdateTariff', tariffInput)
+response('adminCreateTariff', { ...admin.tariff, unit: 'м³' }, 201)
+response('adminTariffs', [{ tariff_id, ...tariffInput, unit: 'м³' }])
 console.log(
-  'OpenAPI и примеры карточек, расчётов А/Б, замера и заявки прошли проверку.',
+  'OpenAPI и примеры карточек, расчётов А/Б, замера, заявки и административных форм прошли проверку.',
 )

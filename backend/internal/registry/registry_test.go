@@ -41,6 +41,8 @@ func TestActorAllows(t *testing.T) {
 		{"admin demo reset allowed", Actor{Role: "admin"}, ResetDemo, "", true},
 		{"archive admin demo reset forbidden", Actor{Role: "admin", archiveScope: true}, ResetDemo, "", false},
 		{"manager demo reset forbidden", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a"}}, ResetDemo, "", false},
+		{"admin administers", Actor{Role: "admin"}, Administer, "", true},
+		{"archive admin cannot administer", Actor{Role: "admin", archiveScope: true}, Administer, "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -60,13 +62,10 @@ func TestStoreActorAndBranches(t *testing.T) {
 	s := Store{DB: db}
 	ctx := context.Background()
 
-	mock.ExpectQuery("SELECT u.username,a.role,a.branch_id,a.region_id").
+	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs("user-1").
-		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id", "archive_scope"}).
-			AddRow("manager", "regional_manager", nil, "77", false))
-	mock.ExpectQuery("SELECT branch_id FROM branches").
-		WithArgs("regional_manager", "", "77").
-		WillReturnRows(sqlmock.NewRows([]string{"branch_id"}).AddRow("branch-a").AddRow("branch-b"))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "archive_scope", "branch_ids"}).
+			AddRow("user-1", "manager", "regional_manager", "manager", true, "77", false, `["branch-a","branch-b"]`))
 
 	actor, err := s.Actor(ctx, "user-1")
 	if err != nil {
@@ -118,16 +117,17 @@ func TestStoreBranchCard(t *testing.T) {
 
 	branchCols := []string{
 		"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name",
-		"address", "floors", "employee_name", "manager_name", "consumer_category", "includes_vat",
+		"address", "floors", "employee_name", "manager_name", "consumer_category", "includes_vat", "employee_id", "manager_id",
 	}
 
 	// Archive branch with full details, opening hours, and equipment.
+	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
 		WithArgs("OPS-47-005").
 		WillReturnRows(sqlmock.NewRows(branchCols).AddRow(
 			"OPS-47-005", "ОПС Тосно · 05", "47", "150", "Ленинградская область", "district", "Районное",
 			"Тосно, Демо-проезд, дом 105", 1, "Оператор · OPS-47-005", "Руководитель · OPS-47-005",
-			"Прочие потребители", false,
+			"Прочие потребители", false, "employee-uuid", "manager-uuid",
 		))
 	mock.ExpectQuery("SELECT iso_weekday,left\\(opens_at::text,5\\),left\\(closes_at::text,5\\) FROM opening_hours").
 		WithArgs("OPS-47-005").
@@ -139,6 +139,7 @@ func TestStoreBranchCard(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"equipment_id", "equipment_type", "name", "label", "active"}).
 			AddRow("EQ-OPS-47-005-EL", "meter", "Прибор учёта", "Счётчик · Электроэнергия", true).
 			AddRow("EQ-OPS-47-005-door", "door", "Входная группа", "Входная группа", false))
+	mock.ExpectCommit()
 
 	card, err := s.Branch(ctx, "OPS-47-005")
 	if err != nil {
@@ -159,11 +160,12 @@ func TestStoreBranchCard(t *testing.T) {
 	}
 
 	// Demo branch without regions / branch_details / hours / equipment rows.
+	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
 		WithArgs("branch-a").
 		WillReturnRows(sqlmock.NewRows(branchCols).AddRow(
 			"branch-a", "Отделение А", "77", "120", "", "", "",
-			"", nil, "", "", "Прочие потребители", false,
+			"", nil, "", "", "Прочие потребители", false, nil, nil,
 		))
 	mock.ExpectQuery("SELECT iso_weekday,left\\(opens_at::text,5\\),left\\(closes_at::text,5\\) FROM opening_hours").
 		WithArgs("branch-a").
@@ -171,6 +173,7 @@ func TestStoreBranchCard(t *testing.T) {
 	mock.ExpectQuery("SELECT e.equipment_id,e.equipment_type,t.name,e.label,e.active FROM equipment").
 		WithArgs("branch-a").
 		WillReturnRows(sqlmock.NewRows([]string{"equipment_id", "equipment_type", "name", "label", "active"}))
+	mock.ExpectCommit()
 
 	demo, err := s.Branch(ctx, "branch-a")
 	if err != nil {
@@ -193,13 +196,10 @@ func TestArchiveActorWithAllGrantsRevoked(t *testing.T) {
 	defer db.Close()
 
 	const userID = "archive-manager"
-	mock.ExpectQuery("SELECT u.username,a.role,a.branch_id,a.region_id").
+	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"username", "role", "branch_id", "region_id", "archive_scope"}).
-			AddRow("USR-REGIONAL_MANAGER-47", "regional_manager", nil, "47", true))
-	mock.ExpectQuery("SELECT branch_id FROM actor_branch_access").
-		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"branch_id"}))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "archive_scope", "branch_ids"}).
+			AddRow(userID, "USR-REGIONAL_MANAGER-47", "regional_manager", "Менеджер", true, "47", true, `[]`))
 
 	actor, err := (Store{DB: db}).Actor(context.Background(), userID)
 	if err != nil {

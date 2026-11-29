@@ -105,11 +105,14 @@ func run() error {
 		return err
 	}
 
-	reg := registry.Store{DB: pool, PhotoDir: filepath.Join(stateDir, "data", "public", "branches")}
+	reg := registry.Store{DB: pool, PhotoDir: filepath.Join(stateDir, "data", "public", "branches"), RefreshBranch: metering.RefreshBranch}
 	usage := metering.Store{DB: pool}
 	insights := analytics.Service{Usage: usage, Benchmarks: reference}
 	works := operations.Service{DB: pool, Insights: insights}
-	server := api.Server{Auth: tokenAuth{key: app.Key()}, Registry: reg, Usage: usage, Insights: insights, Works: works, Demo: demo{db: pool, seed: seed}}
+	server := api.Server{
+		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
+		Insights: insights, Works: works, Demo: demo{db: pool, seed: seed},
+	}
 
 	mux := http.NewServeMux()
 	server.Routes(mux)
@@ -184,10 +187,10 @@ func prepare(ctx context.Context, pool *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(763215)"); err != nil {
+	if _, err := tx.ExecContext(ctx, migrate.WriteLock); err != nil {
 		return err
 	}
-	if err := migrate.Apply(ctx, tx, slices.Concat(metering.Migrations, operations.Migrations)); err != nil {
+	if err := migrate.Apply(ctx, tx, slices.Concat(registry.Migrations, metering.Migrations, operations.Migrations)); err != nil {
 		return err
 	}
 	if err := metering.RefreshAll(ctx, tx); err != nil {
@@ -210,7 +213,7 @@ func (d demo) Reset(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 	for _, q := range []string{
-		"SELECT pg_advisory_xact_lock(763215)",
+		migrate.WriteLock,
 		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b')",
 		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b'))",
 		string(d.seed),
@@ -231,7 +234,7 @@ func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(763215)"); err != nil {
+	if _, err := tx.Exec(ctx, migrate.WriteLock); err != nil {
 		return err
 	}
 	for _, ddl := range []string{"CREATE SCHEMA IF NOT EXISTS energy", "SET LOCAL search_path TO energy, public", registry.Schema, metering.Schema, operations.Schema} {

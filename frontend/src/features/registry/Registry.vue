@@ -3,12 +3,12 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import { api, apiBlob, branchPath, number } from '../../api'
 
-const props = defineProps(['branches', 'role'])
+const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister'])
 defineEmits(['open'])
 
 const region = ref(''),
   type = ref(''),
-  branchID = ref(''),
+  branchID = ref(props.initialBranch || ''),
   card = ref(null),
   cardHeading = ref(null),
   cardError = ref(''),
@@ -305,7 +305,7 @@ async function removePhoto(id) {
       </details>
     </section>
   </div>
-  <div v-if="role === 'admin'" class="panel">
+  <div v-if="canAdminister" class="panel">
     <h2>Демонстрационный пример</h2>
     <p>
       Возвращает показания отделений А и Б к исходным значениям и удаляет их

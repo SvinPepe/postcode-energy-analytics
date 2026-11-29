@@ -3,7 +3,7 @@ package registry
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
 	"net/http"
 	"os"
@@ -14,10 +14,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"postcode.energy/backend/internal/migrate"
 )
 
 //go:embed schema.sql
 var Schema string
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+var Migrations = migrate.MustLoad("registry", migrationFiles)
 
 const MaxPhotoBytes = 5 << 20
 
@@ -66,40 +73,15 @@ type Repository interface {
 }
 
 type Store struct {
-	DB       *sql.DB
-	PhotoDir string
+	DB            *sql.DB
+	PhotoDir      string
+	RefreshBranch func(context.Context, *sql.Tx, string) error
 }
 
 func (s Store) Actor(ctx context.Context, id string) (Actor, error) {
-	a := Actor{UserID: id, BranchIDs: []string{}}
-	var branch, region sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT u.username,a.role,a.branch_id,a.region_id,
- EXISTS (SELECT 1 FROM archive_users x WHERE x.user_id=a.user_id)
- FROM actors a JOIN public.users u ON u.id=a.user_id WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`,
-		id).Scan(&a.Login, &a.Role, &branch, &region, &a.archiveScope)
-	if err != nil {
-		return a, err
-	}
-	var rows *sql.Rows
-	if a.archiveScope {
-		rows, err = s.DB.QueryContext(ctx, `SELECT branch_id FROM actor_branch_access
- WHERE user_id=$1 ORDER BY branch_id`, id)
-	} else {
-		rows, err = s.DB.QueryContext(ctx, `SELECT branch_id FROM branches
- WHERE $1='admin' OR ($2<>'' AND branch_id=$2) OR ($3<>'' AND region_id=$3) ORDER BY branch_id`, a.Role, branch.String, region.String)
-	}
-	if err != nil {
-		return a, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var branchID string
-		if err := rows.Scan(&branchID); err != nil {
-			return a, err
-		}
-		a.BranchIDs = append(a.BranchIDs, branchID)
-	}
-	return a, rows.Err()
+	account, err := scanAccount(s.DB.QueryRowContext(ctx, accountQuery+
+		` WHERE a.user_id=$1 AND u.active AND u.deleted_at IS NULL`, id))
+	return account.Actor, err
 }
 
 var imageExtensions = map[string]string{
@@ -230,6 +212,7 @@ const (
 	Assign     Action = "assign"
 	PhotoWrite Action = "photo_write"
 	ResetDemo  Action = "reset_demo"
+	Administer Action = "administer"
 )
 
 func (a Actor) Allows(action Action, branch string) bool {
@@ -247,7 +230,7 @@ func (a Actor) Allows(action Action, branch string) bool {
 		return a.Role == "operations"
 	case PhotoWrite:
 		return a.Role == "admin" || a.Role == "branch_manager" || a.Role == "employee"
-	case ResetDemo:
+	case ResetDemo, Administer:
 		// An archive admin is scoped to listed branches and cannot see А and Б.
 		return a.Role == "admin" && !a.archiveScope
 	}

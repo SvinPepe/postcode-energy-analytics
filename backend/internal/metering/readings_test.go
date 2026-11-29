@@ -39,6 +39,7 @@ func TestRecordSQL(t *testing.T) {
 	ctx := context.Background()
 	const author = "6f1c2c8e-0000-4000-8000-000000000001"
 	meterRow := func() {
+		mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery("SELECT meter_id,unit,resource_id FROM meters").
 			WithArgs("branch-b", "water-b-01").
 			WillReturnRows(sqlmock.NewRows([]string{"meter_id", "unit", "resource_id"}).AddRow("water-b-01", "м³", "water"))
