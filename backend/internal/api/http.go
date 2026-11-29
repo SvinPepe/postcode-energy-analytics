@@ -219,6 +219,7 @@ func (s Server) Routes(mux *http.ServeMux) {
 	}))
 	s.adminRoutes(mux, root+"/admin")
 	s.analyticsRoutes(mux, root)
+	s.meteringRoutes(mux, branch)
 	mux.HandleFunc("GET "+root+"/branches", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		q := r.URL.Query()
 		return s.Registry.Branches(ctx, a.BranchIDs, registry.BranchFilter{RegionID: q.Get("region_id"), TypeID: q.Get("type_id")})

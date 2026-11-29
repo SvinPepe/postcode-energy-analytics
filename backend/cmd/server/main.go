@@ -89,7 +89,7 @@ func run() error {
 	if err = bootstrap(ctx, app.DB(), seed, &archive.Reader); err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
-	if err = prepare(ctx, pool); err != nil {
+	if err = prepare(ctx, pool, &archive.Reader); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
 	auth, err := app.HTTPAdaptor()
@@ -109,6 +109,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	server.Routes(mux)
+	server.MeterPhotoDemoRoutes(mux)
 	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		r.URL.Path = "/api/auth/local/login"
@@ -174,7 +175,7 @@ func staticFiles(dir string) http.Handler {
 // prepare runs after bootstrap on the application pool: module migrations,
 // then a rebuild of the stored months from the seeded and imported data.
 // It takes the same advisory lock, so parallel starts apply each step once.
-func prepare(ctx context.Context, pool *sql.DB) error {
+func prepare(ctx context.Context, pool *sql.DB, archive fsio.FS) error {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -186,8 +187,14 @@ func prepare(ctx context.Context, pool *sql.DB) error {
 	if err := migrate.Apply(ctx, tx, slices.Concat(registry.Migrations, metering.Migrations, operations.Migrations)); err != nil {
 		return err
 	}
+	if err := metering.ImportArchive(ctx, tx, archive); err != nil {
+		return err
+	}
 	if err := metering.RefreshAll(ctx, tx); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, demoWorks); err != nil {
+		return fmt.Errorf("seed demo works: %w", err)
 	}
 	return tx.Commit()
 }
@@ -220,6 +227,9 @@ func (d demo) Reset(ctx context.Context) error {
 	}
 	if err := metering.RefreshAll(ctx, tx); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, demoWorks); err != nil {
+		return fmt.Errorf("seed demo works: %w", err)
 	}
 	return tx.Commit()
 }

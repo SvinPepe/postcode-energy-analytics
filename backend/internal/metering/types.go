@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"embed"
 	"errors"
+	"io"
 
 	"postcode.energy/backend/internal/migrate"
 )
@@ -43,13 +44,14 @@ type Tariff struct {
 	IncludesVAT bool   `json:"includes_vat"`
 }
 type Contribution struct {
-	MeterID    string    `json:"meter_id"`
-	Readings   []Reading `json:"readings"`
-	Tariffs    []Tariff  `json:"tariffs"`
-	Quantity   *string   `json:"quantity"`
-	Cost       *string   `json:"cost_rub"`
-	Coverage   string    `json:"coverage"`
-	CostStatus string    `json:"cost_status"`
+	MeterID    string         `json:"meter_id"`
+	Readings   []Reading      `json:"readings"`
+	Tariffs    []Tariff       `json:"tariffs"`
+	Events     []CounterEvent `json:"counter_events,omitempty"`
+	Quantity   *string        `json:"quantity"`
+	Cost       *string        `json:"cost_rub"`
+	Coverage   string         `json:"coverage"`
+	CostStatus string         `json:"cost_status"`
 }
 type Calculation struct {
 	Key
@@ -66,6 +68,9 @@ type Reader interface {
 }
 type Service interface {
 	Reader
+	Resources(ctx context.Context, branch string) ([]BranchResource, error)
+	ImportCSV(ctx context.Context, author, branch string, input io.Reader) (ImportReport, error)
+	RecordEvent(ctx context.Context, author, branch string, event CounterEvent) (ImportResult, error)
 	Record(ctx context.Context, author, branch string, readings []Reading, replace bool) (ImportResult, error)
 	Usage(ctx context.Context, branches []string, resource, period string) ([]MonthlyUsage, error)
 	History(ctx context.Context, branch, resource, from, to string) ([]MonthlyUsage, error)

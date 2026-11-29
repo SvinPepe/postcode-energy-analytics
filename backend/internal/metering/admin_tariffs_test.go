@@ -144,11 +144,11 @@ func TestRefreshBranch(t *testing.T) {
 		WithArgs("branch-b", "water", "м³", "2026-09-30", "2026-10-31").
 		WillReturnRows(sqlmock.NewRows([]string{"tariff_id", "rate", "valid_from", "valid_until", "source", "consumer_category", "includes_vat"}).
 			AddRow("msk-water-oct", "60.48", "2026-10-01", "2027-01-01", "https://mos.ru", "Прочие потребители", false))
-	mock.ExpectQuery("SELECT reading_date::text,value::text FROM readings").
+	mock.ExpectQuery("SELECT r.reading_date::text,r.value::text,e.kind,e.previous_final::text").
 		WithArgs("water-b-01", "2026-09-30", "2026-10-31").
-		WillReturnRows(sqlmock.NewRows([]string{"reading_date", "value"}).
-			AddRow("2026-09-30", "1240").
-			AddRow("2026-10-31", "1268"))
+		WillReturnRows(sqlmock.NewRows([]string{"reading_date", "value", "kind", "previous_final"}).
+			AddRow("2026-09-30", "1240", nil, nil).
+			AddRow("2026-10-31", "1268", nil, nil))
 	mock.ExpectExec("INSERT INTO monthly_usage").
 		WithArgs("branch-b", "water", "2026-10", "м³", "28", "1693.44", "complete", "complete", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))

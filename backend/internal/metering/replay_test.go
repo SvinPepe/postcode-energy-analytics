@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -98,6 +100,45 @@ func TestTosnoReplay(t *testing.T) {
 			t.Fatalf("after import: %+v", c)
 		}
 	}
+	for _, name := range []string{"import_readings_ru_excel.csv", "import_readings_mixed.csv"} {
+		file, err := archive.Open("postcode_energy_synthetic/data_replay/demo/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := s.ImportCSV(ctx, "", branch, file)
+		file.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if name == "import_readings_ru_excel.csv" {
+			if report.Unchanged != 1 || report.Rejected != 0 {
+				t.Fatalf("Excel import: %+v", report)
+			}
+			continue
+		}
+		expected, err := archive.Open("postcode_energy_synthetic/data_replay/demo/import_readings_mixed_expected.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fixture struct {
+			ByLine map[string]string `json:"expected_by_line"`
+		}
+		err = json.NewDecoder(expected).Decode(&fixture)
+		expected.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Unchanged != 2 || report.Rejected != 7 || len(report.Rows) != len(fixture.ByLine) {
+			t.Fatalf("mixed import totals: %+v", report)
+		}
+		for _, row := range report.Rows {
+			want := fixture.ByLine[strconv.Itoa(row.Line)]
+			if (want == "valid" && row.Status != "unchanged") || (want != "valid" && row.Code != want) {
+				t.Errorf("mixed import row %d: %+v, want %q", row.Line, row, want)
+			}
+		}
+	}
+
 	// A correction below the previous cumulative value is refused; the import left one revision.
 	if _, err := s.Record(ctx, "", branch, []Reading{{MeterID: meter, Date: "2026-10-31", Value: "36000"}}, true); !errors.Is(err, ErrOrder) {
 		t.Fatalf("decreasing correction: %v", err)
@@ -144,4 +185,55 @@ func TestTosnoReplay(t *testing.T) {
 	if err != nil || len(history) != 2 || history[1].Period != "2026-10" || *history[1].Quantity != "1202" || *history[1].Cost != "9616.00" {
 		t.Fatalf("history after RefreshAll: %+v, %v", history, err)
 	}
+	exec("INSERT INTO branches(branch_id,region_id,area_m2) VALUES ('event-test','47',150)")
+	exec("INSERT INTO meters VALUES ('event-meter','event-test','EL','kWh')")
+	exec("INSERT INTO readings VALUES ('event-meter','2026-09-30',100),('event-meter','2026-10-31',25)")
+	eventKey := Key{"event-test", "EL", "2026-10"}
+	prior, err := s.Calculation(ctx, eventKey)
+	if err != nil || prior.Coverage != "negative_delta" || prior.Quantity != nil {
+		t.Fatalf("unconfirmed decrease = %+v, %v", prior, err)
+	}
+	event := CounterEvent{
+		MeterID: "event-meter", Date: "2026-10-15", Kind: "replacement", PreviousFinal: "120", NewInitial: "5",
+	}
+	for _, want := range []ImportResult{{Inserted: 1}, {Unchanged: 1}} {
+		got, err := s.RecordEvent(ctx, "", eventKey.BranchID, event)
+		if err != nil || got != want {
+			t.Fatalf("replacement = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	after, err := s.Calculation(ctx, eventKey)
+	if err != nil || after.Quantity == nil || *after.Quantity != "40" || after.Cost == nil ||
+		*after.Cost != "320.00" || len(after.Meters[0].Events) != 1 || after.Coverage != "complete" {
+		t.Fatalf("confirmed replacement = %+v, %v", after, err)
+	}
+	if _, err := s.Record(ctx, "", eventKey.BranchID, []Reading{{MeterID: "event-meter", Date: "2026-10-14", Value: "115"}}, true); err != nil {
+		t.Fatalf("reading before replacement: %v", err)
+	}
+	if _, err := s.Record(ctx, "", eventKey.BranchID, []Reading{{MeterID: "event-meter", Date: "2026-10-16", Value: "4"}}, true); !errors.Is(err, ErrOrder) {
+		t.Fatalf("decrease after replacement: %v", err)
+	}
+	stored, err = s.Usage(ctx, []string{eventKey.BranchID}, "EL", "2026-10")
+	if err != nil || len(stored) != 1 || stored[0].Quantity == nil || *stored[0].Quantity != "40" {
+		t.Fatalf("stored total after replacement = %+v, %v", stored, err)
+	}
+
+	// The closing register belongs to October and the new register to November.
+	event.Date, event.Kind, event.PreviousFinal, event.NewInitial = "2026-10-31", "reset", "25", "0"
+	if _, err := s.RecordEvent(ctx, "", eventKey.BranchID, event); err != nil {
+		t.Fatalf("confirmed reset at month end: %v", err)
+	}
+	if _, err := s.Record(ctx, "", eventKey.BranchID, []Reading{{MeterID: "event-meter", Date: "2026-11-30", Value: "9"}}, true); err != nil {
+		t.Fatalf("reading after reset: %v", err)
+	}
+	october, err := s.Calculation(ctx, eventKey)
+	if err != nil || october.Quantity == nil || *october.Quantity != "40" || len(october.Meters[0].Events) != 2 {
+		t.Fatalf("October after reset = %+v, %v", october, err)
+	}
+	eventKey.Period = "2026-11"
+	november, err := s.Calculation(ctx, eventKey)
+	if err != nil || november.Quantity == nil || *november.Quantity != "9" || november.Cost == nil || *november.Cost != "72.00" {
+		t.Fatalf("November after reset = %+v, %v", november, err)
+	}
+
 }

@@ -695,6 +695,106 @@ paths:
           $ref: "#/components/responses/Error404"
         "409":
           $ref: "#/components/responses/Error409"
+  /branches/{branch}/metering/resources:
+    get:
+      operationId: branchMeteringResources
+      summary: Ресурсы, по которым у отделения есть приборы
+      parameters:
+        - $ref: "#/components/parameters/MeteringBranch"
+      responses:
+        "200":
+          description: Список установленных ресурсов
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BranchMeteringResource" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+  /branches/{branch}/readings/import-report:
+    post:
+      operationId: importReadingsReport
+      summary: Сохранить валидные строки CSV и вернуть построчный отчёт
+      description: >-
+        Колонки branch_id,meter_id,reading_date,reading_value,unit. Поддерживаются запятая
+        или точка с запятой, UTF-8 (включая BOM) и Windows-1251. В CSV с разделителем
+        «;» разрешена десятичная запятая. При конфликте используется первая валидная
+        строка, а существующий замер форму импорта изменить не может.
+      parameters:
+        - $ref: "#/components/parameters/MeteringBranch"
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "200":
+          description: Итог обработки файла, включая причины для отдельных строк
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportReport" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "413": { $ref: "#/components/responses/Error413" }
+  /branches/{branch}/meter-events:
+    post:
+      operationId: recordMeterEvent
+      summary: Зафиксировать замену или сброс счётчика на конец дня
+      parameters:
+        - $ref: "#/components/parameters/MeteringBranch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CounterEvent" }
+      responses:
+        "200":
+          description: Результат записи события и нового начального показания
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/Error409" }
+  /branches/{branch}/metering/export:
+    get:
+      operationId: exportMetering
+      summary: Выгрузить месячный расчёт или исходные показания
+      parameters:
+        - $ref: "#/components/parameters/MeteringBranch"
+        - name: resource_id
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [calculation, readings] }
+        - name: format
+          in: query
+          required: true
+          schema: { type: string, enum: [csv, xlsx] }
+      responses:
+        "200":
+          description: Файл по выбранному отделению в области доступа пользователя
+          content:
+            text/csv:
+              schema: { type: string }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
   /branches/{branch}/calculation:
     get:
       operationId: calculation
@@ -908,6 +1008,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    MeteringBranch:
+      name: branch
+      in: path
+      required: true
+      schema: { type: string, minLength: 1 }
     AdminBranchPath:
       name: branch
       in: path
@@ -1482,6 +1587,54 @@ components:
         updated:
           type: integer
           minimum: 0
+    BranchMeteringResource:
+      type: object
+      additionalProperties: false
+      required: [resource_id, name, unit, unit_label]
+      properties:
+        resource_id: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        unit: { type: string, minLength: 1 }
+        unit_label: { type: string, minLength: 1 }
+    CounterEvent:
+      type: object
+      additionalProperties: false
+      required: [meter_id, event_date, kind, previous_final, new_initial]
+      properties:
+        meter_id: { type: string, minLength: 1 }
+        event_date: { type: string, format: date }
+        kind: { type: string, enum: [replacement, reset] }
+        previous_final:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,14})(\.[0-9]{1,6})?$'
+        new_initial:
+          type: string
+          pattern: '^(0|[1-9][0-9]{0,14})(\.[0-9]{1,6})?$'
+    ImportReport:
+      type: object
+      additionalProperties: false
+      required: [inserted, updated, unchanged, rejected, rows]
+      properties:
+        inserted: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+        rejected: { type: integer, minimum: 0 }
+        rows:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [line, status]
+            properties:
+              line: { type: integer, minimum: 2 }
+              meter_id: { type: string }
+              reading_date: { type: string }
+              status: { type: string, enum: [inserted, unchanged, rejected] }
+              code:
+                type: string
+                enum: [invalid_csv_row, branch_meter_mismatch, unknown_meter, invalid_iso_date, negative_reading, invalid_number, wrong_unit, counter_decreased, conflicting_reading, duplicate_of_first_row]
+              message: { type: string }
     Tariff:
       type: object
       additionalProperties: false
@@ -1605,6 +1758,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Tariff"
+        counter_events:
+          type: array
+          items:
+            $ref: "#/components/schemas/CounterEvent"
         quantity:
           anyOf:
             - type: string
