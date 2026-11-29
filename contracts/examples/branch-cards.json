@@ -1,0 +1,45 @@
+[
+  {
+    "branch_id": "OPS-47-005",
+    "name": "ОПС Тосно · 05",
+    "region_id": "47",
+    "region_name": "Ленинградская область",
+    "type_id": "district",
+    "type_name": "Районное",
+    "area_m2": "150",
+    "address": "Тосно, Демо-проезд, дом 105 (вымышленный адрес)",
+    "floors": 1,
+    "employee_name": "Оператор · OPS-47-005",
+    "manager_name": "Руководитель · OPS-47-005",
+    "consumer_category": "Прочие потребители",
+    "includes_vat": false,
+    "opening_hours": [
+      { "iso_weekday": 1, "opens_at": "09:00", "closes_at": "18:00" },
+      { "iso_weekday": 2, "opens_at": "09:00", "closes_at": "18:00" },
+      { "iso_weekday": 3, "opens_at": "09:00", "closes_at": "18:00" },
+      { "iso_weekday": 4, "opens_at": "09:00", "closes_at": "18:00" },
+      { "iso_weekday": 5, "opens_at": "09:00", "closes_at": "18:00" },
+      { "iso_weekday": 6, "opens_at": "09:00", "closes_at": "14:00" },
+      { "iso_weekday": 7, "opens_at": null, "closes_at": null }
+    ],
+    "equipment": [
+      { "equipment_id": "EQ-OPS-47-005-EL", "equipment_type": "meter", "type_name": "Прибор учёта", "label": "Счётчик · Электроэнергия", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-HEAT", "equipment_type": "meter", "type_name": "Прибор учёта", "label": "Счётчик · Тепловая энергия", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-WATER", "equipment_type": "meter", "type_name": "Прибор учёта", "label": "Счётчик · Холодная вода", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-door", "equipment_type": "door", "type_name": "Входная группа", "label": "Входная группа", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-hvac", "equipment_type": "hvac", "type_name": "Сплит-система", "label": "Сплит-система", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-led", "equipment_type": "led", "type_name": "Освещение", "label": "Освещение", "active": true },
+      { "equipment_id": "EQ-OPS-47-005-water", "equipment_type": "water", "type_name": "Сантехника", "label": "Сантехника", "active": true }
+    ]
+  },
+  {
+    "branch_id": "branch-a",
+    "name": "Отделение А",
+    "region_id": "77",
+    "area_m2": "120",
+    "consumer_category": "Прочие потребители",
+    "includes_vat": false,
+    "opening_hours": [],
+    "equipment": []
+  }
+]

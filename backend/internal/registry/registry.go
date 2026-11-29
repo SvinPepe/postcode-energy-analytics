@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,12 +45,6 @@ type Actor struct {
 
 	archiveScope bool
 }
-type Branch struct {
-	ID     string `json:"branch_id"`
-	Name   string `json:"name"`
-	Region string `json:"region_id"`
-	Area   string `json:"area_m2"`
-}
 type Photo struct {
 	ID          string    `json:"photo_id"`
 	BranchID    string    `json:"branch_id"`
@@ -63,8 +56,8 @@ type Photo struct {
 
 type Repository interface {
 	Actor(context.Context, string) (Actor, error)
-	Branch(context.Context, string) (Branch, error)
-	Branches(context.Context, []string) ([]Branch, error)
+	Branch(context.Context, string) (BranchCard, error)
+	Branches(context.Context, []string, BranchFilter) ([]Branch, error)
 	Catalog(context.Context) (Catalog, error)
 	ListPhotos(context.Context, string) ([]Photo, error)
 	SavePhoto(context.Context, string, string, []byte) (Photo, error)
@@ -107,39 +100,6 @@ func (s Store) Actor(ctx context.Context, id string) (Actor, error) {
 		a.BranchIDs = append(a.BranchIDs, branchID)
 	}
 	return a, rows.Err()
-}
-
-func (s Store) Branch(ctx context.Context, id string) (Branch, error) {
-	var b Branch
-	err := s.DB.QueryRowContext(ctx, "SELECT branch_id,name,region_id,area_m2::text FROM branches WHERE branch_id=$1", id).Scan(&b.ID, &b.Name, &b.Region, &b.Area)
-	return b, err
-}
-
-func (s Store) Branches(ctx context.Context, ids []string) ([]Branch, error) {
-	if len(ids) == 0 {
-		return []Branch{}, nil
-	}
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = fmt.Sprintf("$%d", i+1)
-		args[i] = id
-	}
-	query := "SELECT branch_id,name,region_id,area_m2::text FROM branches WHERE branch_id IN (" + strings.Join(placeholders, ",") + ") ORDER BY branch_id"
-	rows, err := s.DB.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	list := make([]Branch, 0, len(ids))
-	for rows.Next() {
-		var b Branch
-		if err := rows.Scan(&b.ID, &b.Name, &b.Region, &b.Area); err != nil {
-			return nil, err
-		}
-		list = append(list, b)
-	}
-	return list, rows.Err()
 }
 
 var imageExtensions = map[string]string{

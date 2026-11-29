@@ -81,6 +81,26 @@ for (const [login, role] of Object.entries(roles)) {
   )
 }
 await call('branch', { as: 'admin', branch: 'missing-branch', status: 404 })
+for (const card of await example('branch-cards')) {
+  assert.deepEqual(await call('branch', { as: 'admin', branch: card.branch_id }), card)
+}
+const adminBranches = await call('branches', { as: 'admin' })
+for (const query of [{ region_id: '47' }, { type_id: 'district' }, { region_id: '47', type_id: 'district' }]) {
+  const expected = adminBranches.filter((b) =>
+    (!query.region_id || b.region_id === query.region_id) && (!query.type_id || b.type_id === query.type_id),
+  )
+  assert.ok(expected.some((b) => b.branch_id === 'OPS-47-005'))
+  assert.deepEqual(await call('branches', { as: 'admin', query }), expected)
+}
+const demoBranches = await call('branches', { as: 'admin', query: { region_id: '77' } })
+assert.deepEqual(demoBranches.map((b) => b.branch_id), ['branch-a', 'branch-b'])
+const demoB = await call('branch', { as: 'employee', branch: 'branch-b' })
+assert.equal(demoB.region_id, '77')
+assert.deepEqual(demoB.opening_hours, [])
+assert.deepEqual(demoB.equipment, [])
+assert.deepEqual(await call('branches', { as: 'employee', query: { region_id: '47' } }), [])
+assert.deepEqual(await call('branches', { as: 'admin', query: { region_id: '77', type_id: 'district' } }), [])
+await call('branch', { as: 'employee', branch: 'OPS-47-005', status: 403 })
 const archivePassword = process.env.ARCHIVE_DEMO_PASSWORD
 if (process.argv.includes('--archive-disabled')) {
   await call('login', {
