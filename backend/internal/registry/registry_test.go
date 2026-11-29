@@ -91,6 +91,95 @@ func TestStoreActorAndBranches(t *testing.T) {
 	if err != nil || len(branches) != 2 || branches[1].Area != "150" {
 		t.Fatalf("Branches = %+v, %v", branches, err)
 	}
+
+	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
+		WithArgs("47", "district", "branch-a", "OPS-47-005").
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name"}).
+			AddRow("OPS-47-005", "ОПС Тосно · 05", "47", "150", "Ленинградская область", "district", "Районное"))
+
+	filtered, err := s.Branches(ctx, []string{"branch-a", "OPS-47-005"}, BranchFilter{RegionID: "47", TypeID: "district"})
+	if err != nil || len(filtered) != 1 || filtered[0].ID != "OPS-47-005" || filtered[0].TypeName != "Районное" {
+		t.Fatalf("filtered Branches = %+v, %v", filtered, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreBranchCard(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := Store{DB: db}
+	ctx := context.Background()
+
+	branchCols := []string{
+		"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name",
+		"address", "floors", "employee_name", "manager_name", "consumer_category", "includes_vat",
+	}
+
+	// Archive branch with full details, opening hours, and equipment.
+	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
+		WithArgs("OPS-47-005").
+		WillReturnRows(sqlmock.NewRows(branchCols).AddRow(
+			"OPS-47-005", "ОПС Тосно · 05", "47", "150", "Ленинградская область", "district", "Районное",
+			"Тосно, Демо-проезд, дом 105", 1, "Оператор · OPS-47-005", "Руководитель · OPS-47-005",
+			"Прочие потребители", false,
+		))
+	mock.ExpectQuery("SELECT iso_weekday,left\\(opens_at::text,5\\),left\\(closes_at::text,5\\) FROM opening_hours").
+		WithArgs("OPS-47-005").
+		WillReturnRows(sqlmock.NewRows([]string{"iso_weekday", "opens_at", "closes_at"}).
+			AddRow(1, "09:00", "18:00").
+			AddRow(7, nil, nil))
+	mock.ExpectQuery("SELECT e.equipment_id,e.equipment_type,t.name,e.label,e.active FROM equipment").
+		WithArgs("OPS-47-005").
+		WillReturnRows(sqlmock.NewRows([]string{"equipment_id", "equipment_type", "name", "label", "active"}).
+			AddRow("EQ-OPS-47-005-EL", "meter", "Прибор учёта", "Счётчик · Электроэнергия", true).
+			AddRow("EQ-OPS-47-005-door", "door", "Входная группа", "Входная группа", false))
+
+	card, err := s.Branch(ctx, "OPS-47-005")
+	if err != nil {
+		t.Fatalf("Branch(OPS-47-005) error: %v", err)
+	}
+	if card.ID != "OPS-47-005" || card.RegionName != "Ленинградская область" || card.TypeID != "district" ||
+		card.Address != "Тосно, Демо-проезд, дом 105" || card.Floors == nil || *card.Floors != 1 ||
+		card.EmployeeName != "Оператор · OPS-47-005" || card.ManagerName != "Руководитель · OPS-47-005" ||
+		card.ConsumerCategory != "Прочие потребители" || card.IncludesVAT {
+		t.Fatalf("unexpected card header: %+v", card)
+	}
+	if len(card.OpeningHours) != 2 || card.OpeningHours[0].OpensAt == nil || *card.OpeningHours[0].OpensAt != "09:00" ||
+		card.OpeningHours[1].OpensAt != nil || card.OpeningHours[1].ClosesAt != nil {
+		t.Fatalf("unexpected opening hours: %+v", card.OpeningHours)
+	}
+	if len(card.Equipment) != 2 || card.Equipment[0].ID != "EQ-OPS-47-005-EL" || card.Equipment[1].Active {
+		t.Fatalf("unexpected equipment: %+v", card.Equipment)
+	}
+
+	// Demo branch without regions / branch_details / hours / equipment rows.
+	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
+		WithArgs("branch-a").
+		WillReturnRows(sqlmock.NewRows(branchCols).AddRow(
+			"branch-a", "Отделение А", "77", "120", "", "", "",
+			"", nil, "", "", "Прочие потребители", false,
+		))
+	mock.ExpectQuery("SELECT iso_weekday,left\\(opens_at::text,5\\),left\\(closes_at::text,5\\) FROM opening_hours").
+		WithArgs("branch-a").
+		WillReturnRows(sqlmock.NewRows([]string{"iso_weekday", "opens_at", "closes_at"}))
+	mock.ExpectQuery("SELECT e.equipment_id,e.equipment_type,t.name,e.label,e.active FROM equipment").
+		WithArgs("branch-a").
+		WillReturnRows(sqlmock.NewRows([]string{"equipment_id", "equipment_type", "name", "label", "active"}))
+
+	demo, err := s.Branch(ctx, "branch-a")
+	if err != nil {
+		t.Fatalf("Branch(branch-a) error: %v", err)
+	}
+	if demo.Floors != nil || demo.OpeningHours == nil || len(demo.OpeningHours) != 0 || demo.Equipment == nil || len(demo.Equipment) != 0 {
+		t.Fatalf("unexpected demo card: %+v", demo)
+	}
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

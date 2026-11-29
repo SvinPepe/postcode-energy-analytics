@@ -13,6 +13,7 @@ const region = ref(''),
   cardHeading = ref(null),
   cardError = ref(''),
   photos = ref([]),
+  photosOpen = ref(false),
   previews = ref({}),
   error = ref(''),
   busy = ref(false),
@@ -24,7 +25,7 @@ const weekdays = [
 const regionLabel = (b) => b.region_name || `Регион ${b.region_id}`
 const regions = computed(() => {
   const labels = new Map(props.branches.map((b) => [b.region_id, regionLabel(b)]))
-  return [...labels].sort(([a], [b]) => a.localeCompare(b))
+  return [...labels].sort(([a], [b]) => a.localeCompare(b, 'ru', { numeric: true }))
 })
 const types = computed(() => {
   const typed = props.branches.filter((b) => b.type_id)
@@ -57,9 +58,33 @@ function revokePreviews() {
 }
 
 let loadSeq = 0
+let previewsLoadingSeq = 0
+
+async function loadPhotoPreviews(seq = loadSeq, target = branchID.value, list = photos.value) {
+  if (!photosOpen.value || !target || !list.length || seq !== loadSeq || previewsLoadingSeq === seq) {
+    return
+  }
+  previewsLoadingSeq = seq
+  error.value = ''
+  try {
+    await Promise.all(
+      list.map(async (p) => {
+        if (previews.value[p.photo_id]) return
+        const blob = await apiBlob(branchPath(target) + '/photos/' + p.photo_id)
+        if (seq === loadSeq) previews.value[p.photo_id] = URL.createObjectURL(blob)
+      }),
+    )
+  } catch (e) {
+    if (seq === loadSeq) {
+      error.value = e.message
+      if (previewsLoadingSeq === seq) previewsLoadingSeq = 0
+    }
+  }
+}
 
 async function loadPhotos() {
   const seq = ++loadSeq
+  previewsLoadingSeq = 0
   revokePreviews()
   photos.value = []
   error.value = ''
@@ -69,14 +94,18 @@ async function loadPhotos() {
     const list = await api(branchPath(target) + '/photos')
     if (seq !== loadSeq) return
     photos.value = list
-    await Promise.all(
-      list.map(async (p) => {
-        const blob = await apiBlob(branchPath(target) + '/photos/' + p.photo_id)
-        if (seq === loadSeq) previews.value[p.photo_id] = URL.createObjectURL(blob)
-      }),
-    )
+    if (photosOpen.value) {
+      await loadPhotoPreviews(seq, target, list)
+    }
   } catch (e) {
     if (seq === loadSeq) error.value = e.message
+  }
+}
+
+function togglePhotos(event) {
+  photosOpen.value = event.currentTarget.open
+  if (photosOpen.value) {
+    loadPhotoPreviews()
   }
 }
 
@@ -252,9 +281,9 @@ async function removePhoto(id) {
         </details>
       </template>
       <p v-else role="status">Загружается карточка…</p>
-      <details class="branch-photos">
+      <p v-if="error" role="alert" class="photos-error">{{ error }}</p>
+      <details class="branch-photos" :open="photosOpen" @toggle="togglePhotos">
         <summary>Фотографии<span v-if="photos.length"> · {{ photos.length }}</span></summary>
-        <p v-if="error" role="alert">{{ error }}</p>
         <label v-if="canEditPhotos()">Загрузить фото (JPEG, PNG, WebP до 5 МБ)
           <input
             type="file"
@@ -312,6 +341,7 @@ async function removePhoto(id) {
 .branch-list thead {
   position: sticky;
   top: 0;
+  z-index: 1;
   background: white;
 }
 .branch-list .selected {
@@ -352,6 +382,9 @@ dd {
   border-top: 1px solid #e3e9e2;
   padding-top: 14px;
 }
+.photos-error {
+  margin: 14px 0 0;
+}
 @media (max-width: 780px) {
   .registry-layout {
     grid-template-columns: 1fr;
@@ -359,6 +392,11 @@ dd {
   }
   .branch-list {
     max-height: 18rem;
+  }
+}
+@media (max-width: 560px) {
+  .registry-filters, .branch-details {
+    grid-template-columns: 1fr;
   }
 }
 </style>

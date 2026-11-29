@@ -33,6 +33,7 @@ func (f fakeAuth) UserID(token string) (string, error) {
 type fakeRegistry struct {
 	actors   map[string]registry.Actor
 	branches map[string]registry.Branch
+	cards    map[string]registry.BranchCard
 	photos   map[string]registry.Photo
 	bytes    map[string][]byte
 }
@@ -46,11 +47,14 @@ func (f *fakeRegistry) Actor(_ context.Context, id string) (registry.Actor, erro
 }
 
 func (f *fakeRegistry) Branch(_ context.Context, id string) (registry.BranchCard, error) {
+	if card, ok := f.cards[id]; ok {
+		return card, nil
+	}
 	b, ok := f.branches[id]
 	if !ok {
 		return registry.BranchCard{}, sql.ErrNoRows
 	}
-	return registry.BranchCard{Branch: b}, nil
+	return registry.BranchCard{Branch: b, OpeningHours: []registry.OpeningHour{}, Equipment: []registry.Equipment{}}, nil
 }
 
 func (f *fakeRegistry) Catalog(_ context.Context) (registry.Catalog, error) {
@@ -200,16 +204,41 @@ func (fakeWorks) Assign(_ context.Context, branch, id, assignee, due string) (op
 var demoResets int
 
 func newTestMux() http.Handler {
+	opens, closes := "09:00", "18:00"
+	floors := 1
+	archiveBranch := registry.Branch{
+		ID:         "OPS-47-005",
+		Name:       "ОПС Тосно · 05",
+		Region:     "47",
+		Area:       "150",
+		RegionName: "Ленинградская область",
+		TypeID:     "district",
+		TypeName:   "Районное",
+	}
 	reg := &fakeRegistry{
 		actors: map[string]registry.Actor{
 			"u-emp": {UserID: "u-emp", Login: "employee", Role: "employee", BranchIDs: []string{"branch-b"}},
 			"u-mgr": {UserID: "u-mgr", Login: "manager", Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}},
-			"u-adm": {UserID: "u-adm", Login: "admin", Role: "admin", BranchIDs: []string{"branch-a", "branch-b"}},
+			"u-adm": {UserID: "u-adm", Login: "admin", Role: "admin", BranchIDs: []string{"OPS-47-005", "branch-a", "branch-b"}},
 			"u-net": {UserID: "u-net", Login: "network", Role: "regional_manager", BranchIDs: []string{"OPS-23-001", "branch-a", "branch-b", "branch-c"}},
 		},
 		branches: map[string]registry.Branch{
-			"branch-a": {ID: "branch-a", Name: "Отделение А", Region: "77", Area: "120"},
-			"branch-b": {ID: "branch-b", Name: "Отделение Б", Region: "77", Area: "150"},
+			"OPS-47-005": archiveBranch,
+			"branch-a":   {ID: "branch-a", Name: "Отделение А", Region: "77", Area: "120"},
+			"branch-b":   {ID: "branch-b", Name: "Отделение Б", Region: "77", Area: "150"},
+		},
+		cards: map[string]registry.BranchCard{
+			"OPS-47-005": {
+				Branch:           archiveBranch,
+				Address:          "Тосно, Демо-проезд, дом 105",
+				Floors:           &floors,
+				EmployeeName:     "Оператор · OPS-47-005",
+				ManagerName:      "Руководитель · OPS-47-005",
+				ConsumerCategory: "Прочие потребители",
+				IncludesVAT:      false,
+				OpeningHours:     []registry.OpeningHour{{Weekday: 1, OpensAt: &opens, ClosesAt: &closes}},
+				Equipment:        []registry.Equipment{{ID: "EQ-OPS-47-005-EL", TypeID: "meter", TypeName: "Прибор учёта", Label: "Счётчик · Электроэнергия", Active: true}},
+			},
 		},
 		photos: map[string]registry.Photo{},
 		bytes:  map[string][]byte{},
@@ -404,5 +433,48 @@ func TestDemoResetIsAdminOnly(t *testing.T) {
 	}
 	if res := doReq(h, "POST", "/api/v1/demo/reset", "t-adm", nil, ""); res.Code != 200 || demoResets != before+1 {
 		t.Fatalf("admin reset = %d %s, resets %d", res.Code, res.Body.String(), demoResets-before)
+	}
+}
+
+func TestBranchFiltersAndCard(t *testing.T) {
+	h := newTestMux()
+
+	res := doReq(h, "GET", "/api/v1/branches?region_id=47&type_id=district", "t-adm", nil, "")
+	if res.Code != 200 {
+		t.Fatalf("filtered branches = %d %s", res.Code, res.Body.String())
+	}
+	var list []registry.Branch
+	if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != "OPS-47-005" || list[0].TypeName != "Районное" {
+		t.Fatalf("filtered branches = %+v", list)
+	}
+
+	emptyRes := doReq(h, "GET", "/api/v1/branches?region_id=77&type_id=district", "t-adm", nil, "")
+	if emptyRes.Code != 200 || strings.TrimSpace(emptyRes.Body.String()) != "[]" {
+		t.Fatalf("empty filtered branches = %d %q, want []", emptyRes.Code, emptyRes.Body.String())
+	}
+
+	mgrRes := doReq(h, "GET", "/api/v1/branches?region_id=47", "t-mgr", nil, "")
+	if mgrRes.Code != 200 || strings.TrimSpace(mgrRes.Body.String()) != "[]" {
+		t.Fatalf("manager cross-region filter = %d %q, want []", mgrRes.Code, mgrRes.Body.String())
+	}
+
+	cardRes := doReq(h, "GET", "/api/v1/branches/OPS-47-005", "t-adm", nil, "")
+	if cardRes.Code != 200 {
+		t.Fatalf("branch card = %d %s", cardRes.Code, cardRes.Body.String())
+	}
+	var card registry.BranchCard
+	if err := json.Unmarshal(cardRes.Body.Bytes(), &card); err != nil {
+		t.Fatal(err)
+	}
+	if card.Address != "Тосно, Демо-проезд, дом 105" || card.Floors == nil || *card.Floors != 1 ||
+		len(card.OpeningHours) != 1 || len(card.Equipment) != 1 || card.ConsumerCategory != "Прочие потребители" {
+		t.Fatalf("unexpected branch card = %+v", card)
+	}
+
+	if res := doReq(h, "GET", "/api/v1/branches/OPS-47-005", "t-emp", nil, ""); res.Code != 403 {
+		t.Fatalf("foreign branch card = %d, want 403", res.Code)
 	}
 }
