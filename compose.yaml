@@ -24,6 +24,8 @@ services:
       DB_PASS: ${DB_PASSWORD:-energy-local}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-PostCode-demo1!}
       ARCHIVE_DEMO_PASSWORD: ${ARCHIVE_DEMO_PASSWORD:-}
+      YANDEX_API_KEY: ${YANDEX_API_KEY:-}
+      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       STATE_DIR: /state
       FIXTURE_DIR: /opt/energy/data
       WEB_DIR: /opt/energy/web

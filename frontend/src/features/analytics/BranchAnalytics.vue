@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import Button from 'primevue/button'
 import {
   api,
@@ -22,6 +22,11 @@ const period = ref(props.initialPeriod || '2026-10'),
   error = ref(''),
   loaded = ref(false),
   busy = ref(false)
+const question = ref('')
+const recommendation = ref(null)
+const recommendationError = ref('')
+const recommending = ref(false)
+let recommendationRequest
 const url = branchPath(props.branch)
 const queueTitles = {
   check_consumption: 'Проверить потребление',
@@ -99,6 +104,34 @@ const fail = (e) =>
   (error.value =
     e.status === 404 ? noMetersMessage(props.resourceId || 'water') : e.message)
 onMounted(() => load().catch(fail))
+onBeforeUnmount(() => recommendationRequest?.abort())
+
+async function recommend(card, text = '') {
+  if (recommending.value) return
+  const request = new AbortController()
+  recommendationRequest = request
+  recommendationError.value = ''
+  recommending.value = true
+  const question = text.trim()
+  try {
+    recommendation.value = await api(
+      url + '/alerts/recommendation' + periodQuery(card.period, card.resource_id),
+      {
+        method: 'POST',
+        body: question ? { question } : {},
+        signal: request.signal,
+      }
+    )
+  } catch (e) {
+    if (!request.signal.aborted) {
+      recommendation.value = null
+      recommendationError.value = e.message
+    }
+  } finally {
+    recommendationRequest = null
+    recommending.value = false
+  }
+}
 
 async function request(card) {
   busy.value = true
@@ -196,5 +229,73 @@ async function request(card) {
       :disabled="busy"
       @click="request(card)"
     />
+    <section
+      v-if="role === 'regional_manager'"
+      class="recommendation"
+      aria-label="Рекомендация по карточке"
+    >
+      <Button
+        type="button"
+        label="Получить рекомендацию"
+        severity="secondary"
+        outlined
+        :disabled="recommending"
+        @click="recommend(card)"
+      />
+      <form class="question" @submit.prevent="recommend(card, question)">
+        <label>
+          Уточняющий вопрос
+          <input v-model="question" type="text" maxlength="500" required />
+        </label>
+        <Button
+          type="submit"
+          label="Задать вопрос"
+          severity="secondary"
+          outlined
+          :disabled="recommending || !question.trim()"
+        />
+      </form>
+      <p v-if="recommendationError" role="alert">{{ recommendationError }}</p>
+      <div role="status">
+        <p v-if="recommending">Получаю ответ…</p>
+        <template v-else-if="recommendation">
+          <small v-if="recommendation.source === 'llm'">Ответ DeepSeek</small>
+          <p v-else>Сейчас доступна рекомендация по правилам.</p>
+          <p
+            v-if="
+              recommendation.source === 'llm' ||
+              recommendation.answer !== card.recommendation
+            "
+            class="recommendation-answer"
+          >
+            {{ recommendation.answer }}
+          </p>
+        </template>
+      </div>
+    </section>
   </article>
 </template>
+
+<style scoped>
+.recommendation {
+  border-top: 1px solid #e3e9e2;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.question {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: 12px;
+}
+.question label {
+  flex: 1 1 18rem;
+  margin: 0 0 8px;
+}
+.recommendation-answer {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+</style>

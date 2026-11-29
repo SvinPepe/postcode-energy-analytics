@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/registry"
 )
 
@@ -21,4 +25,32 @@ func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
 		}
 		return s.Overview.Overview(ctx, actor.BranchIDs, query)
 	}))
+	mux.HandleFunc("POST "+root+"/branches/{branch}/alerts/recommendation", s.protect(registry.Explain, s.recommendation))
+}
+
+func (s Server) recommendation(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+	var input *struct {
+		Question json.RawMessage `json:"question"`
+	}
+	if err := decode(r, &input); err != nil {
+		return nil, err
+	}
+	if input == nil {
+		return nil, metering.ErrInvalid
+	}
+	var question string
+	if len(input.Question) > 0 && (input.Question[0] != '"' || json.Unmarshal(input.Question, &question) != nil) {
+		return nil, metering.ErrInvalid
+	}
+	if utf8.RuneCountInString(question) > 500 {
+		return nil, metering.ErrInvalid
+	}
+	cards, err := s.Insights.Alerts(ctx, queryKey(r))
+	if err != nil {
+		return nil, err
+	}
+	if len(cards) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return s.Assistant.Recommend(ctx, cards[0], strings.TrimSpace(question)), nil
 }
