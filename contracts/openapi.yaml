@@ -307,6 +307,48 @@ paths:
         "404": { $ref: "#/components/responses/Error404" }
         "409": { $ref: "#/components/responses/AdminConflict" }
         "413": { $ref: "#/components/responses/Error413" }
+  /analytics/overview:
+    get:
+      operationId: analyticsOverview
+      summary: Региональная сводка расхода, удельных показателей и рейтинга
+      description: >-
+        Только доступные пользователю отделения и погодный контекст их регионов.
+        Рейтинг суммирует priority_rub выбранных ресурсов. Если хотя бы одна оценка
+        неполная, отделение остаётся в таблице без места и общей денежной оценки.
+        Нулевые и отсутствующие знаменатели дают null и объясняющий статус.
+        Погода и посещаемость не изменяют детектор. Нет прибора учёта — неполная
+        оценка, а не нулевой расход. Отсутствие превышения после сравнения даёт 0.00.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+        - name: region_id
+          in: query
+          description: Фильтр доступных регионов; чужой регион возвращает пустую сводку без погоды.
+          schema:
+            type: string
+        - name: resources
+          in: query
+          description: >-
+            Идентификаторы ресурсов через запятую, например water,EL.
+            Отсутствующий параметр включает весь справочник, пустая строка отключает рейтинг.
+            Неизвестные идентификаторы и повторы отклоняются с 400.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Сводка доступных отделений, включая строки вне рейтинга
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsOverview'
+        "400":
+          $ref: '#/components/responses/Error400'
+        "401":
+          $ref: '#/components/responses/Error401'
   /usage:
     get:
       operationId: networkUsage
@@ -1812,3 +1854,326 @@ components:
         created_at:
           type: string
           format: date-time
+
+    AnalyticsAttendance:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "visitors"
+        - "open_days"
+        - "open_hours"
+        - "context"
+        - "source"
+      properties:
+        visitors:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 0
+            -
+              type: "null"
+        open_days:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 0
+              maximum: 31
+            -
+              type: "null"
+        open_hours:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 0
+            -
+              type: "null"
+        context:
+          type: "string"
+        source:
+          type: "string"
+          minLength: 1
+
+    AnalyticsWeather:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "region_id"
+        - "station_proxy"
+        - "normal_temperature_c"
+        - "mean_temperature_c"
+        - "temperature_delta_c"
+        - "hdd18"
+        - "cdd22"
+        - "source"
+      properties:
+        region_id:
+          type: "string"
+          minLength: 1
+        station_proxy:
+          type: "string"
+          minLength: 1
+        normal_temperature_c:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        mean_temperature_c:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        temperature_delta_c:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        hdd18:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        cdd22:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        source:
+          type: "string"
+          minLength: 1
+
+    AnalyticsResourceMetric:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "resource_id"
+        - "unit"
+        - "quantity"
+        - "quantity_per_m2"
+        - "quantity_per_visitor"
+        - "per_m2_status"
+        - "per_visitor_status"
+        - "cost_rub"
+        - "cost_status"
+        - "priority_rub"
+        - "assessment_status"
+      properties:
+        resource_id:
+          type: "string"
+          minLength: 1
+        unit:
+          type: "string"
+          minLength: 1
+        quantity:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        quantity_per_m2:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        quantity_per_visitor:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+(\\.[0-9]+)?$"
+            -
+              type: "null"
+        per_m2_status:
+          type: "string"
+          enum:
+            - "complete"
+            - "missing_quantity"
+            - "missing_area"
+        per_visitor_status:
+          type: "string"
+          enum:
+            - "complete"
+            - "missing_quantity"
+            - "missing_attendance"
+            - "zero_visitors"
+        cost_rub:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+\\.[0-9]{2}$"
+            -
+              type: "null"
+        cost_status:
+          type: "string"
+          enum:
+            - "complete"
+            - "missing_tariff"
+            - "tariff_boundary"
+            - "incomplete_quantity"
+            - "no_meter"
+        priority_rub:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+\\.[0-9]{2}$"
+            -
+              type: "null"
+        assessment_status:
+          type: "string"
+          enum:
+            - "no_meter"
+            - "missing_usage"
+            - "clarify_data"
+            - "no_excess"
+            - "check_consumption"
+            - "insufficient_data"
+            - "no_money"
+            - "refresh_required"
+
+    AnalyticsRow:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "branch_id"
+        - "name"
+        - "region_id"
+        - "area_m2"
+        - "attendance"
+        - "metrics"
+        - "priority_rub"
+        - "rank"
+        - "rank_status"
+        - "rank_reasons"
+      properties:
+        branch_id:
+          type: "string"
+          minLength: 1
+        name:
+          type: "string"
+          minLength: 1
+        region_id:
+          type: "string"
+          minLength: 1
+        area_m2:
+          type: "string"
+          pattern: "^[0-9]+(\\.[0-9]+)?$"
+        region_name:
+          type: "string"
+        type_id:
+          type: "string"
+        type_name:
+          type: "string"
+        attendance:
+          anyOf:
+            -
+              $ref: "#/components/schemas/AnalyticsAttendance"
+            -
+              type: "null"
+        metrics:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AnalyticsResourceMetric"
+        priority_rub:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+\\.[0-9]{2}$"
+            -
+              type: "null"
+        rank:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 1
+            -
+              type: "null"
+        rank_status:
+          type: "string"
+          enum:
+            - "ranked"
+            - "incomplete"
+            - "no_selection"
+        rank_reasons:
+          type: "array"
+          items:
+            type: "string"
+
+    AnalyticsSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "branches"
+        - "ranked"
+        - "unranked"
+        - "priority_rub"
+      properties:
+        branches:
+          type: "integer"
+          minimum: 0
+        ranked:
+          type: "integer"
+          minimum: 0
+        unranked:
+          type: "integer"
+          minimum: 0
+        priority_rub:
+          anyOf:
+            -
+              type: "string"
+              pattern: "^[0-9]+\\.[0-9]{2}$"
+            -
+              type: "null"
+
+    AnalyticsOverview:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "period"
+        - "region_id"
+        - "selected_resources"
+        - "resources"
+        - "regions"
+        - "weather"
+        - "rows"
+        - "summary"
+      properties:
+        period:
+          type: "string"
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        region_id:
+          type: "string"
+        selected_resources:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+          uniqueItems: true
+        resources:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Resource"
+        regions:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Option"
+        weather:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AnalyticsWeather"
+        rows:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AnalyticsRow"
+        summary:
+          $ref: "#/components/schemas/AnalyticsSummary"

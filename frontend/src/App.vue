@@ -29,10 +29,14 @@ const login = ref('manager'),
 
 const subtitle = computed(() => {
   if (section.value === adminSection) return ''
+  if (section.value === 'Аналитика')
+    return 'Сравнение доступных отделений и ресурсов'
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value !== 'Реестр') {
     const active = branches.value.find((b) => b.branch_id === selected.value)
-    return active ? `Регион ${active.region_id} · ${active.name}` : 'Отделение не выбрано'
+    return active
+      ? `Регион ${active.region_id} · ${active.name}`
+      : 'Отделение не выбрано'
   }
   const regions = [...new Set(branches.value.map((b) => b.region_id))]
   return regions.length === 1
@@ -164,7 +168,9 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
     ><nav aria-label="Разделы">
       <div class="bar tabs">
         <button
-          v-for="name in account.can_administer ? [...Object.keys(sections), adminSection] : Object.keys(sections)"
+          v-for="name in account.can_administer
+            ? [...Object.keys(sections), adminSection]
+            : Object.keys(sections)"
           :key="name"
           :aria-current="section === name ? 'page' : undefined"
           @click="section = name"
@@ -179,7 +185,11 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
           <small v-if="subtitle">{{ subtitle }}</small>
           <h1>{{ section }}</h1>
         </div>
-        <label v-if="branches.length && section !== 'Реестр' && section !== adminSection"
+        <label
+          v-if="
+            branches.length &&
+            !['Реестр', 'Аналитика', adminSection].includes(section)
+          "
           >Отделение<select v-model="selected">
             <option
               v-for="b in branches"
@@ -201,6 +211,25 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
       <div v-else-if="section !== 'Реестр' && !selected" class="panel">
         <p>Нет доступных отделений для выбранного пользователя.</p>
       </div>
+      <Analytics
+        v-else-if="section === 'Аналитика'"
+        :branches="branches"
+        :catalog="catalog"
+        :scope-id="account.user_id"
+        :role="account.role"
+        @open="
+          (id) => {
+            selected = id
+            section = 'Учёт'
+          }
+        "
+        @works="
+          (id) => {
+            selected = id
+            section = 'Эксплуатация'
+          }
+        "
+      />
       <component
         v-else
         :is="sections[section]"
@@ -216,7 +245,12 @@ onUnmounted(() => window.removeEventListener('session-expired', expired))
             section = 'Учёт'
           }
         "
-        @works="section = 'Эксплуатация'"
+        @works="
+          (id) => {
+            if (id) selected = id
+            section = 'Эксплуатация'
+          }
+        "
       /></main
   ></template>
 </template>
