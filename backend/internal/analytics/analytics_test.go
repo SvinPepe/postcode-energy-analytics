@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"postcode.energy/backend/internal/metering"
@@ -13,33 +14,71 @@ func (s stubUsage) Calculation(_ context.Context, k metering.Key) (metering.Calc
 	return s[k], nil
 }
 
+func TestSensitiveHistoryAndPeerFallback(t *testing.T) {
+	key := metering.Key{BranchID: "b", ResourceID: "EL", Period: "2026-10"}
+	usage := metering.Calculation{
+		Key: key, Quantity: ptr("20.000000000001"), Unit: "kWh", Coverage: "complete", CostStatus: "missing_tariff",
+	}
+	svc := Service{
+		Usage: stubUsage{key: usage},
+		Comparisons: stubComparisons{key: {
+			History: []string{"20", "20", "20"}, MinHistory: 3,
+			PeerReason: "Недостаточно аналогов. Группа не расширялась.",
+		}},
+	}
+	got, err := svc.Alerts(context.Background(), key)
+	if err != nil || len(got) != 1 || len(got[0].Signals) != 1 || got[0].Signals[0].Excess != "0.000000000001" || got[0].Priority != nil || got[0].Effect != nil {
+		t.Fatalf("sensitive volume comparison without cost: %+v, %v", got, err)
+	}
+	if !strings.Contains(got[0].Recommendation, "электрооборудования") || !strings.Contains(got[0].Recommendation, "Группа не расширялась") {
+		t.Fatalf("resource recommendation and fallback explanation: %q", got[0].Recommendation)
+	}
+}
+
+func TestSingleMonthPeerExcessDoesNotAlert(t *testing.T) {
+	key := metering.Key{BranchID: "b", ResourceID: "water", Period: "2026-10"}
+	svc := Service{
+		Usage: stubUsage{key: {Key: key, Quantity: ptr("28"), Coverage: "complete"}},
+		Comparisons: stubComparisons{key: {
+			MinHistory: 3, PreviousQuantity: ptr("18"),
+			PreviousPeers: []string{"18", "19", "20"}, CurrentPeers: []string{"22", "23", "24"},
+		}},
+	}
+	got, err := svc.Alerts(context.Background(), key)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("one month above peers is not a persistent signal: %+v, %v", got, err)
+	}
+}
+
+func TestCommonRateAcrossAllMeters(t *testing.T) {
+	for _, rates := range [][]string{{"10", "10"}, {"10", "20"}} {
+		usage := metering.Calculation{Cost: ptr("100.00"), CostStatus: "complete"}
+		for _, rate := range rates {
+			usage.Meters = append(usage.Meters, metering.Contribution{Tariffs: []metering.Tariff{{Rate: rate}}})
+		}
+		got, err := commonRate(usage)
+		if err != nil || (rates[0] == rates[1] && (got == nil || got.String() != "10")) || (rates[0] != rates[1] && got != nil) {
+			t.Fatalf("common rate for %v = %v, %v", rates, got, err)
+		}
+	}
+}
+
 func ptr(s string) *string { return &s }
 
-func TestLoadBenchmarks(t *testing.T) {
-	single := `{"branch_id":"branch-b","resource_id":"water","period":"2026-10","previous_period":"2026-09","history":["19","21"],"previous_peers":["18","19","20"],"current_peers":["22","23","24"],"assumed_reducible_quantity":"5"}`
-	list, err := LoadBenchmarks([]byte(single))
-	if err != nil || len(list) != 1 || list[0].AssumedReducible != "5" {
-		t.Fatalf("LoadBenchmarks single = %+v, %v", list, err)
-	}
-	arr, err := LoadBenchmarks([]byte("[" + single + "]"))
-	if err != nil || len(arr) != 1 {
-		t.Fatalf("LoadBenchmarks array = %+v, %v", arr, err)
-	}
-	if _, err := LoadBenchmarks([]byte(`{"branch_id":"branch-b","resource_id":"water","period":"2026-10","previous_period":"2026-09","history":["bad"]}`)); err == nil {
-		t.Fatal("expected error for invalid benchmark number")
-	}
+type stubComparisons map[metering.Key]Comparison
+
+func (s stubComparisons) Compare(_ context.Context, current metering.Calculation) (Comparison, error) {
+	return s[current.Key], nil
 }
 
 func TestAlerts(t *testing.T) {
 	ctx := context.Background()
-	bench := Benchmarks{
-		Key:              metering.Key{BranchID: "branch-b", ResourceID: "water", Period: "2026-10"},
-		Previous:         "2026-09",
-		History:          []string{"19", "21"},
+	bench := Comparison{
+		MinHistory:       3,
+		History:          []string{"19", "21", "20"},
+		PreviousQuantity: ptr("20"),
 		PreviousPeers:    []string{"18", "19", "20"},
 		CurrentPeers:     []string{"22", "23", "24"},
-		AssumedReducible: "5",
-		Assumption:       "Проверка подтвердит устранимый расход 5 м³ ежемесячно при неизменном тарифе.",
 	}
 	octTariff := []metering.Tariff{{ID: "msk-water-oct", Rate: "60.48"}}
 	sepCalc := metering.Calculation{
@@ -75,7 +114,7 @@ func TestAlerts(t *testing.T) {
 				CostStatus: "complete",
 			},
 		},
-		Benchmarks: []Benchmarks{bench},
+		Comparisons: stubComparisons{octKey: bench},
 	}
 
 	// Golden scenario for branch-b.
@@ -100,7 +139,7 @@ func TestAlerts(t *testing.T) {
 	short := bench
 	short.History, short.PreviousPeers, short.CurrentPeers = nil, nil, nil
 	thin := svc
-	thin.Benchmarks = []Benchmarks{short}
+	thin.Comparisons = stubComparisons{octKey: short}
 	if got, err := thin.Alerts(ctx, octKey); err != nil || len(got) != 1 || got[0].Queue != "insufficient_data" {
 		t.Fatalf("thin benchmark Alerts = %+v, %v", got, err)
 	}
