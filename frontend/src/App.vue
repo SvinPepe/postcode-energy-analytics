@@ -52,6 +52,7 @@ const plannedDraft = ref(null)
 const operationsRequest = ref(null)
 const assistantVisible = ref(false)
 const assistantPage = ref({})
+const meteringRequest = ref(null)
 watch(section, () => { assistantPage.value = {} }, {flush:'sync'})
 const assistantContext = computed(() => ({section:section.value, ...assistantPage.value}))
 function setAssistantContext(context) { assistantPage.value = context }
@@ -118,9 +119,10 @@ function openRegistryCard(id) {
   registryBranch.value = id
   section.value = 'Реестр'
 }
-function openSection(name, branchId) {
+function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
+  if (name === 'Учёт') meteringRequest.value = sourceContext || null
   if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
   section.value = name
 }
@@ -309,6 +311,7 @@ onUnmounted(() => {
         :branch="selected"
         :draft="plannedDraft"
         :navigation-request="operationsRequest"
+        :assistant-navigation="meteringRequest"
         @navigation-used="operationsRequest = null"
         :scope-id="account.user_id"
         @draft-used="plannedDraft = null"

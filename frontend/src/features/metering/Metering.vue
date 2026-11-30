@@ -19,11 +19,18 @@ import {
 } from '../../api'
 
 const PhotoReading = defineAsyncComponent(() => import('./PhotoReading.vue'))
-const props = defineProps(['branch', 'role'])
+const props = defineProps(['branch', 'role', 'assistantNavigation'])
 const url = branchPath(props.branch)
 const period = ref('2026-10')
 const resources = ref([])
 const resource = ref('')
+function followSource() {
+  const c=props.assistantNavigation
+  if(c?.branch_id!==props.branch)return
+  if(c.period)period.value=c.period
+  if(resources.value.some(r=>r.resource_id===c.resource_id))resource.value=c.resource_id
+}
+watch(() => props.assistantNavigation, followSource)
 const emit = defineEmits(['context'])
 watch([() => props.branch, resource, period], () => emit('context', {branch_id:props.branch,resource_id:resource.value,period:period.value}), {immediate:true})
 const usage = ref([])
@@ -132,6 +139,7 @@ onMounted(async () => {
   try {
     resources.value = await api(url + '/metering/resources')
     resource.value = resources.value[0]?.resource_id || ''
+    followSource()
     await load()
   } catch (err) {
     loadError.value = err.message
