@@ -15,6 +15,7 @@ type Branch struct {
 	RegionName string `json:"region_name,omitempty"`
 	TypeID     string `json:"type_id,omitempty"`
 	TypeName   string `json:"type_name,omitempty"`
+	Address    string `json:"address,omitempty"`
 }
 
 type BranchFilter struct {
@@ -152,7 +153,7 @@ func (s Store) Branches(ctx context.Context, ids []string, filter BranchFilter) 
 		args = append(args, id)
 		placeholders[i] = fmt.Sprintf("$%d", len(args))
 	}
-	query := `SELECT ` + branchSummaryColumns + branchJoins + `
+	query := `SELECT ` + branchSummaryColumns + `,COALESCE(d.address,'')` + branchJoins + `
  WHERE ($1='' OR b.region_id=$1) AND ($2='' OR d.type_id=$2)
  AND b.branch_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY b.branch_id`
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -163,7 +164,7 @@ func (s Store) Branches(ctx context.Context, ids []string, filter BranchFilter) 
 	list := make([]Branch, 0, len(ids))
 	for rows.Next() {
 		var b Branch
-		if err := rows.Scan(&b.ID, &b.Name, &b.Region, &b.Area, &b.RegionName, &b.TypeID, &b.TypeName); err != nil {
+		if err := rows.Scan(&b.ID, &b.Name, &b.Region, &b.Area, &b.RegionName, &b.TypeID, &b.TypeName, &b.Address); err != nil {
 			return nil, err
 		}
 		list = append(list, b)

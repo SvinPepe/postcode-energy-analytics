@@ -6,9 +6,10 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { api, money, number, resourceTitle } from '../../api'
+import { api, money, number, shiftPeriod } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
-import RankingBarChart from '../../components/charts/RankingBarChart.vue'
+import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
+import { indexSeverity } from '../network/networkMetrics'
 import BranchAnalytics from './BranchAnalytics.vue'
 
 const props = defineProps(['branches', 'role', 'catalog', 'scopeId'])
@@ -23,32 +24,38 @@ try {
 }
 
 const catalogResources = props.catalog?.resources || []
-const validIDs = new Set(catalogResources.map((resource) => resource.resource_id))
 const period = ref(saved.period || '2026-10')
 const region = ref(saved.region || '')
-const selected = ref(
-  Array.isArray(saved.resources)
-    ? saved.resources.filter((id) => validIDs.has(id))
-    : validIDs.has('water')
-      ? ['water']
-      : catalogResources.slice(0, 1).map((r) => r.resource_id),
-)
 const mode = ref(
   ['quantity', 'per_m2', 'per_visitor'].includes(saved.mode) ? saved.mode : 'quantity',
 )
 const search = ref(saved.search || '')
+const sortKey = ref(typeof saved.sortKey === 'string' && saved.sortKey ? saved.sortKey : 'efficiency_index')
+const sortDir = ref(saved.sortDir === 'asc' ? 'asc' : 'desc')
+const page = ref(1)
+const pageSize = 10
+
 const result = ref(null),
   loading = ref(false),
   error = ref(''),
   updated = ref('')
 const detailBranch = ref(''),
-  detailResource = ref('water'),
-  drawerOpen = ref(false),
-  chartFocus = ref('priority')
+  detailResource = ref('EL'),
+  drawerOpen = ref(false)
 
 let requestVersion = 0
-watch([drawerOpen,detailBranch,detailResource,selected,period], () => emit('context', {branch_id:drawerOpen.value?detailBranch.value:"",resource_id:drawerOpen.value?detailResource.value:(selected.value.length===1?selected.value[0]:''),period:period.value}), {immediate:true,deep:true})
-const order = ['water', 'EL', 'HEAT', 'GAS']
+watch(
+  [drawerOpen, detailBranch, detailResource, period],
+  () =>
+    emit('context', {
+      branch_id: drawerOpen.value ? detailBranch.value : '',
+      resource_id: drawerOpen.value ? detailResource.value : '',
+      period: period.value,
+    }),
+  { immediate: true },
+)
+
+const order = ['EL', 'water', 'HEAT', 'GAS']
 
 const resources = computed(() =>
   [...(result.value?.resources || catalogResources)].sort((a, b) => {
@@ -82,111 +89,115 @@ const regionSelect = computed({
   set: (v) => { region.value = v === '__all__' ? '' : v },
 })
 
-const rows = computed(() => {
-  const term = search.value.trim().toLocaleLowerCase('ru')
-  return (result.value?.rows || []).filter(
-    (row) =>
-      !term ||
-      `${row.name} ${row.branch_id} ${row.region_name || ''}`
-        .toLocaleLowerCase('ru')
-        .includes(term),
-  )
-})
-
-const selectedNames = computed(() =>
-  resources.value
-    .filter((r) => selected.value.includes(r.resource_id))
-    .map((r) => r.name)
-    .join(', '),
-)
-
 const modes = [
   { id: 'quantity', title: 'Расход' },
   { id: 'per_m2', title: 'На м²' },
   { id: 'per_visitor', title: 'На посетителя' },
 ]
 
-const hasPriorityData = computed(() =>
-  rows.value.some((row) => row.priority_rub !== null),
-)
+function metric(row, resource) {
+  return row.metrics.find((item) => item.resource_id === resource.resource_id)
+}
 
-const chartTabs = computed(() => {
-  const tabs = []
-  if (hasPriorityData.value) {
-    tabs.push({ id: 'priority', label: 'Перерасход (₽)' })
-  }
-  const candidateResources = selected.value.length
-    ? resources.value.filter((r) => selected.value.includes(r.resource_id))
-    : resources.value
-  for (const r of candidateResources) {
-    if (rows.value.some((row) => value(metric(row, r)) !== null)) {
-      tabs.push({ id: r.resource_id, label: r.name })
+function metricById(row, resourceId) {
+  return row.metrics.find((item) => item.resource_id === resourceId)
+}
+
+function value(item) {
+  if (!item) return null
+  return mode.value === 'per_m2'
+    ? item.quantity_per_m2
+    : mode.value === 'per_visitor'
+      ? item.quantity_per_visitor
+      : item.quantity
+}
+
+function rowOverrunRub(row) {
+  if (row.priority_rub != null) return Number(row.priority_rub)
+  const vals = (row.metrics || [])
+    .filter((m) => m.priority_rub != null)
+    .map((m) => Number(m.priority_rub))
+  if (!vals.length) return null
+  return vals.reduce((sum, v) => sum + v, 0)
+}
+
+const rows = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase('ru')
+  return (result.value?.rows || []).filter(
+    (row) =>
+      !term ||
+      `${row.name} ${row.branch_id} ${row.address || ''} ${row.region_name || ''}`
+        .toLocaleLowerCase('ru')
+        .includes(term),
+  )
+})
+
+function sortValue(row, key) {
+  if (key === 'name') return row.name || ''
+  if (key === 'efficiency_index') return row.efficiency_index == null ? null : Number(row.efficiency_index)
+  if (key === 'overrun') return rowOverrunRub(row)
+  const m = metricById(row, key)
+  const v = value(m)
+  return v == null ? null : Number(v)
+}
+
+const sortedRows = computed(() => {
+  const key = sortKey.value
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  return [...rows.value].sort((a, b) => {
+    const av = sortValue(a, key)
+    const bv = sortValue(b, key)
+    if (key === 'name') {
+      return String(av).localeCompare(String(bv), 'ru') * dir || a.branch_id.localeCompare(b.branch_id)
     }
-  }
-  return tabs
-})
-
-const effectiveChartTab = computed({
-  get() {
-    if (chartTabs.value.some((t) => t.id === chartFocus.value)) {
-      return chartFocus.value
+    if (av == null || bv == null) {
+      return (av == null) - (bv == null) || a.name.localeCompare(b.name, 'ru')
     }
-    return chartTabs.value[0]?.id || ''
-  },
-  set(val) {
-    chartFocus.value = val
-  },
+    if (av !== bv) return (av - bv) * dir
+    return a.name.localeCompare(b.name, 'ru')
+  })
 })
 
-const activeChartResource = computed(() =>
-  resources.value.find((r) => r.resource_id === effectiveChartTab.value),
-)
-
-const chartIsMoney = computed(() => effectiveChartTab.value === 'priority')
-
-const chartTitle = computed(() => {
-  if (chartIsMoney.value) return 'Топ отделений по оценке перерасхода'
-  if (activeChartResource.value) {
-    return `${activeChartResource.value.name} · сравнение отделений`
-  }
-  return 'Сравнение отделений'
-})
-
-const chartItems = computed(() => {
-  if (chartIsMoney.value) {
-    return rows.value
-      .filter((row) => row.priority_rub !== null)
-      .map((row) => ({
-        id: row.branch_id,
-        label: row.name,
-        hint: row.rank ? `#${row.rank}` : '',
-        value: row.priority_rub,
-        tone: Number(row.priority_rub) > 0 ? 'danger' : 'primary',
-        resourceId: selected.value[0] || resources.value[0]?.resource_id || 'water',
-      }))
-  }
-  const res = activeChartResource.value
-  if (!res) return []
-  return rows.value
-    .map((row) => {
-      const m = metric(row, res)
-      const val = value(m)
-      return {
-        id: row.branch_id,
-        label: row.name,
-        hint: row.area_m2 ? `${number(row.area_m2, 2)} м²` : '',
-        value: val,
-        tone: 'primary',
-        resourceId: res.resource_id,
-      }
+const topProblems = computed(() =>
+  [...rows.value]
+    .filter((row) => (row.efficiency_index != null && Number(row.efficiency_index) > 100) || (rowOverrunRub(row) || 0) > 0)
+    .sort((a, b) => {
+      const ae = a.efficiency_index == null ? -1 : Number(a.efficiency_index)
+      const be = b.efficiency_index == null ? -1 : Number(b.efficiency_index)
+      if (ae !== be) return be - ae
+      return (rowOverrunRub(b) || 0) - (rowOverrunRub(a) || 0) || a.name.localeCompare(b.name, 'ru')
     })
-    .filter((i) => i.value !== null)
+    .slice(0, 5),
+)
+
+const assessedCount = computed(() => rows.value.filter((r) => r.efficiency_index != null).length)
+const anomalyCount = computed(
+  () => rows.value.filter((r) => r.efficiency_index != null && Number(r.efficiency_index) > 120).length,
+)
+const totalOverrun = computed(() => {
+  let sum = 0
+  let count = 0
+  for (const row of rows.value) {
+    const v = rowOverrunRub(row)
+    if (v != null) {
+      sum += v
+      count += 1
+    }
+  }
+  return { sum: count ? sum : null, count }
 })
 
-const chartUnit = computed(() => {
-  if (chartIsMoney.value) return ''
-  return activeChartResource.value ? unit(activeChartResource.value) : ''
+const pageCount = computed(() => Math.max(1, Math.ceil(sortedRows.value.length / pageSize)))
+const pagedRows = computed(() =>
+  sortedRows.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+)
+const pageRangeText = computed(() => {
+  if (!sortedRows.value.length) return '0 из 0'
+  const start = (page.value - 1) * pageSize + 1
+  const end = Math.min(page.value * pageSize, sortedRows.value.length)
+  return `${start}–${end} из ${sortedRows.value.length}`
 })
+const visiblePages = computed(() => buildVisiblePages(page.value, pageCount.value))
 
 const detailRow = computed(() =>
   rows.value.find((r) => r.branch_id === detailBranch.value) ||
@@ -212,9 +223,10 @@ function persist() {
       JSON.stringify({
         period: period.value,
         region: region.value,
-        resources: selected.value,
         mode: mode.value,
         search: search.value,
+        sortKey: sortKey.value,
+        sortDir: sortDir.value,
       }),
     )
   } catch {
@@ -232,10 +244,7 @@ async function load() {
   }
   loading.value = true
   error.value = ''
-  const query = new URLSearchParams({
-    period: period.value,
-    resources: selected.value.join(','),
-  })
+  const query = new URLSearchParams({ period: period.value })
   if (region.value) query.set('region_id', region.value)
   try {
     const data = await api('/analytics/overview?' + query)
@@ -259,33 +268,36 @@ async function load() {
   }
 }
 
-watch([period, region, () => selected.value.join(',')], () => {
+watch([period, region], () => {
+  page.value = 1
   persist()
   drawerOpen.value = false
   load()
 })
-watch([mode, search], persist)
+watch([mode, search, sortKey, sortDir], () => {
+  page.value = 1
+  persist()
+})
+watch(pageCount, (next) => {
+  if (page.value > next) page.value = next
+})
 onMounted(load)
 
-function toggleResource(resourceId) {
-  if (selected.value.includes(resourceId)) {
-    selected.value = selected.value.filter((id) => id !== resourceId)
-  } else {
-    selected.value = [...selected.value, resourceId]
-  }
+function stepMonth(delta) {
+  const next = shiftPeriod(period.value, delta)
+  if (next) period.value = next
 }
 
-function metric(row, resource) {
-  return row.metrics.find((item) => item.resource_id === resource.resource_id)
+function toggleSort(key) {
+  const next = nextSortState(sortKey.value, sortDir.value, key, ['name'])
+  sortKey.value = next.key
+  sortDir.value = next.dir
+  page.value = 1
 }
-function value(item) {
-  if (!item) return null
-  return mode.value === 'per_m2'
-    ? item.quantity_per_m2
-    : mode.value === 'per_visitor'
-      ? item.quantity_per_visitor
-      : item.quantity
-}
+
+const ariaSortFor = (key) => ariaSortState(sortKey.value, sortDir.value, key)
+const sortGlyph = (key) => sortGlyphFor(sortKey.value, sortDir.value, key)
+
 function missing(item) {
   if (!item) return 'Нет данных'
   if (item.assessment_status === 'no_meter') return 'Нет прибора'
@@ -309,12 +321,8 @@ function formatMetric(item) {
 
 function openDetail(branchId, resourceId) {
   detailBranch.value = branchId
-  detailResource.value = resourceId || selected.value[0] || resources.value[0]?.resource_id || 'water'
+  detailResource.value = resourceId || resources.value[0]?.resource_id || 'EL'
   drawerOpen.value = true
-}
-
-function openDetailFromChart(item) {
-  openDetail(item.id, item.resourceId)
 }
 
 function openBranchMetering(branchId) {
@@ -338,8 +346,8 @@ function signed(val) {
   <section class="panel overview-controls" aria-label="Настройки аналитики">
     <div class="toolbar">
       <div>
-        <h2>Сравнение отделений</h2>
-        <p class="muted">Отбирайте ресурсы для рейтинга и нажимайте на показатель или строку для разбора причин.</p>
+        <h2>Рейтинг и аналитика отделений</h2>
+        <p class="muted">Сортируйте таблицу по заголовку нужного столбца и нажимайте на показатель или «Разбор» для детального анализа.</p>
       </div>
       <Button
         type="button"
@@ -353,45 +361,40 @@ function signed(val) {
     </div>
 
     <div class="overview-filters">
-      <label>
+      <label class="filter-field">
         Месяц
-        <input type="month" v-model="period" aria-label="Месяц аналитики" />
+        <div class="month-stepper">
+          <Button type="button" severity="secondary" outlined aria-label="Предыдущий месяц" @click="stepMonth(-1)">
+            <AppIcon name="arrowLeft" :size="15" />
+          </Button>
+          <input type="month" v-model="period" aria-label="Месяц аналитики" />
+          <Button type="button" severity="secondary" outlined aria-label="Следующий месяц" @click="stepMonth(1)">
+            <AppIcon name="arrowRight" :size="15" />
+          </Button>
+        </div>
       </label>
-      <label>
-        Регион
+      <div class="filter-field">
+        <span class="filter-label">Регион</span>
         <Select
           v-model="regionSelect"
           :options="regionSelectOptions"
           optionLabel="name"
           optionValue="id"
+          filter
+          filterPlaceholder="Поиск региона"
+          emptyFilterMessage="Регионы не найдены"
           aria-label="Регион аналитики"
         />
-      </label>
-      <label class="branch-search">
+      </div>
+      <label class="branch-search filter-field">
         Найти отделение
         <InputText
           type="search"
           v-model="search"
-          placeholder="Название или код"
+          placeholder="Название, адрес, код или регион"
           aria-label="Найти отделение"
         />
       </label>
-    </div>
-
-    <div class="resource-chip-bar" role="group" aria-label="Ресурсы в рейтинге">
-      <span class="chip-bar-label">Ресурсы в рейтинге:</span>
-      <button
-        v-for="r in resources"
-        :key="r.resource_id"
-        type="button"
-        class="resource-chip"
-        :aria-pressed="selected.includes(r.resource_id)"
-        @click="toggleResource(r.resource_id)"
-      >
-        <span class="chip-dot" aria-hidden="true" />
-        <span>{{ r.name }}</span>
-        <small>{{ unit(r) }}</small>
-      </button>
     </div>
 
     <div class="mode-line">
@@ -424,115 +427,164 @@ function signed(val) {
     <div class="kpi-grid" :aria-busy="loading">
       <div class="kpi-card">
         <small>Отделений в выборке</small>
-        <strong>{{ result.summary.branches }}</strong>
+        <strong>{{ rows.length }} <span v-if="rows.length !== result.rows.length" class="kpi-sub">из {{ result.rows.length }}</span></strong>
       </div>
-      <div class="kpi-card">
-        <small>Участвуют в рейтинге</small>
-        <strong>{{ result.summary.ranked }} <span class="kpi-sub">из {{ result.summary.branches }}</span></strong>
+      <div class="kpi-card" :class="{ 'kpi-danger': anomalyCount > 0 }">
+        <small>Оценка ЭЭ · индекс &gt; 120</small>
+        <strong>{{ anomalyCount }} <span class="kpi-sub">из {{ assessedCount }} оц.</span></strong>
       </div>
-      <div class="kpi-card" :class="{ 'kpi-warning': result.summary.priority_rub && Number(result.summary.priority_rub) > 0 }">
-        <small>Перерасход · {{ result.period }}</small>
+      <div class="kpi-card" :class="{ 'kpi-warning': totalOverrun.sum && totalOverrun.sum > 0 }">
+        <small>Оценка перерасхода · {{ result.period }}</small>
         <strong>{{
-          result.summary.priority_rub === null
+          totalOverrun.sum === null
             ? 'Нет полной оценки'
-            : money(result.summary.priority_rub)
+            : money(totalOverrun.sum)
         }}</strong>
       </div>
     </div>
 
-    <section v-if="chartItems.length" class="panel chart-panel">
-      <RankingBarChart
-        :items="chartItems"
-        :value-kind="chartIsMoney ? 'money' : 'quantity'"
-        :unit="chartUnit"
-        :active-id="drawerOpen ? detailBranch : ''"
-        :title="chartTitle"
-        subtitle="Нажмите на строку, чтобы открыть разбор отделения"
-        @select="openDetailFromChart"
-      >
-        <template v-if="chartTabs.length > 1" #controls>
-          <div class="chart-pills" role="group" aria-label="Показатель диаграммы">
-            <button
-              v-for="tab in chartTabs"
-              :key="tab.id"
-              type="button"
-              class="resource-chip compact"
-              :aria-pressed="effectiveChartTab === tab.id"
-              @click="effectiveChartTab = tab.id"
-            >
-              {{ tab.label }}
-            </button>
+    <section v-if="topProblems.length" class="panel top5-panel" aria-label="ТОП-5 проблемных отделений">
+      <div class="top5-head">
+        <div>
+          <h3>ТОП-5 по индексу энергоэффективности</h3>
+          <p class="muted">Объекты с наибольшим отклонением от ориентира в текущей выборке</p>
+        </div>
+      </div>
+      <div class="top5-grid">
+        <button
+          v-for="(item, idx) in topProblems"
+          :key="item.branch_id"
+          type="button"
+          class="top5-card"
+          @click="openDetail(item.branch_id, 'EL')"
+        >
+          <div class="top5-card-top">
+            <span class="top5-rank">#{{ idx + 1 }}</span>
+            <Tag
+              v-if="item.efficiency_index != null"
+              :value="number(item.efficiency_index)"
+              :severity="indexSeverity(item.efficiency_index)"
+            />
           </div>
-        </template>
-      </RankingBarChart>
+          <strong class="top5-name">{{ item.name }}</strong>
+          <small class="top5-meta">{{ item.address || item.region_name || item.branch_id }}</small>
+          <div class="top5-foot">
+            <span v-if="(rowOverrunRub(item) || 0) > 0" class="top5-money">+{{ money(rowOverrunRub(item)) }}</span>
+            <span v-else class="top5-cta">Открыть разбор →</span>
+          </div>
+        </button>
+      </div>
     </section>
 
     <section class="panel ranking-panel" :aria-busy="loading">
       <div class="ranking-intro">
-        <p v-if="selected.length"><b>В рейтинге:</b> {{ selectedNames }}.</p>
-        <p v-else class="notice" role="status">
-          Выберите хотя бы один ресурс выше, чтобы рассчитать рейтинг перерасхода.
-        </p>
-        <small>
-          Оценка показывает стоимость превышения ориентиров за месяц. Неполные оценки остаются в таблице со статусом.
-        </small>
+        <div>
+          <p><b>Единый рейтинг отделений</b> · <span class="muted">по умолчанию отсортировано по индексу энергоэффективности (EL)</span></p>
+          <small>
+            Нажмите на заголовок столбца для сортировки или на число расхода для разбора причин перерасхода.
+          </small>
+        </div>
+        <span class="count-pill">{{ sortedRows.length }}</span>
       </div>
 
       <div class="table-wrap">
-        <table class="resource-table" aria-label="Рейтинг отделений по выбранным ресурсам">
+        <table class="resource-table" aria-label="Рейтинг отделений">
           <thead>
             <tr>
-              <th scope="col" class="rank-col">Место</th>
-              <th scope="col" class="branch-column">Отделение</th>
+              <th scope="col" class="rank-col">#</th>
+              <th scope="col" class="branch-column" :aria-sort="ariaSortFor('name')">
+                <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'name' }" @click="toggleSort('name')">
+                  <span>Отделение</span>
+                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('name') }}</span>
+                </button>
+              </th>
+              <th scope="col" class="index-column" :aria-sort="ariaSortFor('efficiency_index')">
+                <button
+                  type="button"
+                  class="th-sort-btn"
+                  :class="{ active: sortKey === 'efficiency_index' }"
+                  @click="toggleSort('efficiency_index')"
+                >
+                  <span>Индекс ЭЭ <small>ориентир 100</small></span>
+                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('efficiency_index') }}</span>
+                </button>
+              </th>
               <th
                 v-for="resource in resources"
                 :key="resource.resource_id"
                 scope="col"
-                :class="{ 'col-active': selected.includes(resource.resource_id) }"
+                :aria-sort="ariaSortFor(resource.resource_id)"
               >
-                <div class="th-resource">
-                  <span>{{ resource.name }}</span>
-                  <small>{{ unit(resource) }}</small>
-                </div>
+                <button
+                  type="button"
+                  class="th-sort-btn"
+                  :class="{ active: sortKey === resource.resource_id }"
+                  @click="toggleSort(resource.resource_id)"
+                >
+                  <span>{{ resource.name }} <small>{{ unit(resource) }}</small></span>
+                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph(resource.resource_id) }}</span>
+                </button>
               </th>
-              <th scope="col" class="priority-column">
-                Перерасход<small>₽ за месяц</small>
+              <th scope="col" class="priority-column" :aria-sort="ariaSortFor('overrun')">
+                <button
+                  type="button"
+                  class="th-sort-btn"
+                  :class="{ active: sortKey === 'overrun' }"
+                  @click="toggleSort('overrun')"
+                >
+                  <span>Перерасход <small>₽ за месяц</small></span>
+                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('overrun') }}</span>
+                </button>
               </th>
               <th scope="col" class="action-col">Разбор</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="row in rows"
+              v-for="(row, idx) in pagedRows"
               :key="row.branch_id"
               :class="{
                 'row-expanded': drawerOpen && detailBranch === row.branch_id,
-                'row-unranked': row.rank === null,
               }"
             >
               <td class="rank-col">
-                <span
-                  v-if="row.rank !== null"
-                  class="rank-number"
-                  :class="{ 'first-rank': row.rank === 1 }"
-                >
-                  {{ row.rank }}
+                <span class="rank-number" :class="{ 'first-rank': (page - 1) * pageSize + idx === 0 }">
+                  {{ (page - 1) * pageSize + idx + 1 }}
                 </span>
-                <span v-else class="muted">—</span>
               </td>
-              <th scope="row" class="branch-column">
-                <span class="branch-name">{{ row.name }}</span>
+              <td class="branch-column">
+                <button
+                  type="button"
+                  class="branch-name branch-link"
+                  @click="openDetail(row.branch_id, 'EL')"
+                >
+                  {{ row.name }}
+                </button>
+                <small v-if="row.address" class="branch-address">{{ row.address }}</small>
                 <small class="branch-meta">
                   {{ row.branch_id }} · {{ row.region_name || `Регион ${row.region_id}` }} · {{ number(row.area_m2) }} м²
                 </small>
                 <small class="attendance-context">
                   {{ attendanceTitle(row.attendance) }}<template v-if="row.attendance?.context"> · {{ row.attendance.context }}</template>
                 </small>
-              </th>
+              </td>
+              <td class="index-column" :class="{ 'col-sorted': sortKey === 'efficiency_index' }">
+                <button
+                  v-if="row.efficiency_index != null"
+                  type="button"
+                  class="index-pill-btn"
+                  :disabled="loading"
+                  :aria-label="`${row.name}: индекс ЭЭ ${number(row.efficiency_index)}`"
+                  @click="openDetail(row.branch_id, 'EL')"
+                >
+                  <Tag :value="number(row.efficiency_index)" :severity="indexSeverity(row.efficiency_index)" />
+                </button>
+                <span v-else class="missing-value">—</span>
+              </td>
               <td
                 v-for="resource in resources"
                 :key="resource.resource_id"
-                :class="{ 'resource-selected': selected.includes(resource.resource_id) }"
+                :class="{ 'col-sorted': sortKey === resource.resource_id }"
               >
                 <button
                   v-if="value(metric(row, resource)) !== null"
@@ -547,41 +599,30 @@ function signed(val) {
                 <span v-else class="missing-value">{{ missing(metric(row, resource)) }}</span>
                 <small v-if="value(metric(row, resource)) !== null">{{ unit(resource) }}</small>
               </td>
-              <td class="priority-column">
-                <strong v-if="row.priority_rub !== null" class="priority-money">
-                  {{ money(row.priority_rub) }}
+              <td class="priority-column" :class="{ 'col-sorted': sortKey === 'overrun' }">
+                <strong v-if="rowOverrunRub(row) !== null" class="priority-money" :class="{ 'is-excess': rowOverrunRub(row) > 0 }">
+                  {{ money(rowOverrunRub(row)) }}
                 </strong>
-                <template v-else>
-                  <Tag
-                    :value="row.rank_status === 'no_selection' ? 'Ресурсы не выбраны' : 'Вне рейтинга'"
-                    severity="warn"
-                  />
-                  <details v-if="row.rank_reasons.length" class="rank-reasons">
-                    <summary>Причина</summary>
-                    <ul>
-                      <li v-for="reason in row.rank_reasons" :key="reason">{{ reason }}</li>
-                    </ul>
-                  </details>
-                </template>
+                <span v-else class="missing-value">Нет оценки</span>
               </td>
               <td class="action-col">
                 <button
                   type="button"
                   class="quiet-button"
-                  @click="openDetail(row.branch_id, selected[0] || resources[0]?.resource_id)"
+                  @click="openDetail(row.branch_id, resources[0]?.resource_id || 'EL')"
                 >
                   Разбор
                   <AppIcon name="arrowRight" :size="14" />
                 </button>
               </td>
             </tr>
-            <tr v-if="!rows.length">
-              <td :colspan="resources.length + 4" class="empty-state">
+            <tr v-if="!pagedRows.length">
+              <td :colspan="resources.length + 5" class="empty-state">
                 <b>{{ search ? 'Отделения не найдены' : 'Нет доступных отделений' }}</b>
                 <p>
                   {{
                     search
-                      ? 'Попробуйте другое название или код ОПС.'
+                      ? 'Попробуйте другое название, адрес или код ОПС.'
                       : 'Выберите другой регион или проверьте права доступа.'
                   }}
                 </p>
@@ -591,9 +632,45 @@ function signed(val) {
           </tbody>
         </table>
       </div>
-      <small class="table-footer">
-        Показано {{ rows.length }} из {{ result.rows.length }}. Нажмите на число расхода или кнопку «Разбор», чтобы увидеть ориентиры и запросить проверку.
-      </small>
+
+      <div class="table-pagination">
+        <small class="muted">
+          Показано {{ pageRangeText }}<template v-if="rows.length !== result.rows.length"> (отфильтровано из {{ result.rows.length }})</template>.
+        </small>
+        <div v-if="pageCount > 1" class="pagination-controls" role="navigation" aria-label="Страницы таблицы">
+          <Button
+            type="button"
+            label="Назад"
+            size="small"
+            severity="secondary"
+            outlined
+            :disabled="page <= 1"
+            @click="page = Math.max(1, page - 1)"
+          />
+          <template v-for="(item, idx) in visiblePages" :key="`${item}:${idx}`">
+            <span v-if="item === '...'" class="page-ellipsis" aria-hidden="true">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-num-btn"
+              :class="{ active: item === page }"
+              :aria-current="item === page ? 'page' : undefined"
+              @click="page = item"
+            >
+              {{ item }}
+            </button>
+          </template>
+          <Button
+            type="button"
+            label="Вперёд"
+            size="small"
+            severity="secondary"
+            outlined
+            :disabled="page >= pageCount"
+            @click="page = Math.min(pageCount, page + 1)"
+          />
+        </div>
+      </div>
     </section>
 
     <section class="weather-section" aria-label="Погодный контекст">

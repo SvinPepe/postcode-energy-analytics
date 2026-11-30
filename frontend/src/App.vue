@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import Button from 'primevue/button'
 import Drawer from 'primevue/drawer'
 import InputText from 'primevue/inputtext'
@@ -22,6 +22,8 @@ import energyOffice from './assets/brand/energy-office.webp'
 const adminSection = 'Администрирование'
 const analyticsSection = 'Аналитика'
 const worksSection = 'Эксплуатация'
+const networkSection = 'Сеть'
+const NetworkDashboard = defineAsyncComponent(() => import('./features/network/NetworkDashboard.vue'))
 const phoneCapture = new URLSearchParams(location.search).has('meter-photo')
 const phoneTicket = ref(location.hash.slice(1))
 const sections = {
@@ -31,19 +33,24 @@ const sections = {
 }
 const roleSections = {
   employee: ['Реестр', 'Учёт'],
-  branch_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
-  regional_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
+  branch_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
+  regional_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
+  city_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
+  federal_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection],
   operations: ['Реестр', 'Учёт', worksSection],
   admin: ['Реестр', 'Учёт', worksSection],
 }
-const demoAccounts = [
-  { login: 'manager', label: 'Менеджер · Москва' },
+const networkDemoAccounts = [
+  { login: 'network-federal', label: 'Федеральный менеджер' },
+  { login: 'network-regional', label: 'Региональный · Свердловская область' },
+  { login: 'network-city', label: 'Городской · Екатеринбург' },
+  { login: 'network-facility', label: 'Ответственный · сортировочный центр' },
+  { login: 'network-operations', label: 'Эксплуатация · Свердловская область' },
+]
+const otherDemoAccounts = [
   { login: 'manager-23', label: 'Менеджер · Краснодар (23)' },
   { login: 'manager-24', label: 'Менеджер · Красноярск (24)' },
   { login: 'manager-47', label: 'Менеджер · Ленобласть (47)' },
-  { login: 'employee', label: 'Сотрудник ОПС Б' },
-  { login: 'head', label: 'Руководитель ОПС А' },
-  { login: 'operations', label: 'Эксплуатация' },
   { login: 'admin', label: 'Администратор' },
 ]
 
@@ -60,7 +67,7 @@ const availableSections = computed(() => {
 })
 const worksInMenu = computed(() => availableSections.value.includes(worksSection))
 const branchWorksView = computed(() => section.value === worksSection && !worksInMenu.value)
-const login = ref('manager'),
+const login = ref('network-federal'),
   password = ref(''),
   error = ref(''),
   busy = ref(false)
@@ -81,7 +88,7 @@ const activeBranch = computed(() =>
 const branchOptions = computed(() =>
   branches.value.map((b) => ({
     ...b,
-    optionLabel: `${b.name} (${b.branch_id})`,
+    optionLabel: `${b.name} (${b.branch_id})${b.address ? ` · ${b.address}` : ''}`,
   })),
 )
 
@@ -95,6 +102,7 @@ function preparePlan(draft) {
 }
 
 const subtitle = computed(() => {
+  if (section.value === networkSection) return ''
   if (section.value === adminSection) return 'Справочники, доступ и настройки'
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value === analyticsSection) return 'Сравнение доступных отделений и ресурсов'
@@ -120,6 +128,7 @@ async function load() {
   ])
   updateDirectory(list, nextCatalog)
   account.value = actor
+  section.value = availableSections.value[0] || 'Реестр'
   try {
     const saved = JSON.parse(sessionStorage.getItem('energy.navigation.' + actor.user_id) || 'null')
     if (saved && availableSections.value.includes(saved.section)) section.value = saved.section
@@ -168,6 +177,9 @@ function openBranchWorks(id) {
   operationsRequest.value = { branch_id: id }
   section.value = worksSection
   mobileNavOpen.value = false
+}
+function openNetworkMetering(id, resource, period) {
+  openSection('Учёт', id, { branch_id: id, resource_id: resource, period })
 }
 watch(section, (next, prev) => {
   if (prev === 'Реестр' && next !== 'Реестр') {
@@ -314,8 +326,7 @@ onUnmounted(() => {
 
   <main v-else-if="!account" class="login">
     <section class="intro" aria-labelledby="intro-heading">
-      <span class="intro-badge">Управление энергоресурсами ОПС</span>
-      <h1 id="intro-heading">Энергоучёт почтовых отделений</h1>
+      <h1 id="intro-heading">Энергоучёт сети Почты России</h1>
       <p>Показания счётчиков, анализ расхода и работы по обслуживанию в одном рабочем пространстве.</p>
       <img class="intro-art" :src="energyOffice" alt="" width="1536" height="1024" />
     </section>
@@ -332,10 +343,24 @@ onUnmounted(() => {
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
       <Button class="login-submit" type="submit" label="Войти" :loading="busy" />
       <div class="login-demo">
-        <div class="login-demo-title">Быстрый вход по демо-роли</div>
-        <div class="demo-roles" role="group" aria-label="Демо-роли">
+        <div class="login-demo-title">Сетевой обзор (281 объект)</div>
+        <div class="demo-roles" role="group" aria-label="Сетевые демо-роли">
           <button
-            v-for="demo in demoAccounts"
+            v-for="demo in networkDemoAccounts"
+            :key="demo.login"
+            type="button"
+            class="demo-role-chip"
+            :class="{ active: login === demo.login }"
+            :disabled="busy"
+            @click="quickLogin(demo.login)"
+          >
+            {{ demo.label }}
+          </button>
+        </div>
+        <div class="login-demo-title login-demo-subtitle">Регионы и администрирование</div>
+        <div class="demo-roles" role="group" aria-label="Региональные и системные роли">
+          <button
+            v-for="demo in otherDemoAccounts"
             :key="demo.login"
             type="button"
             class="demo-role-chip"
@@ -398,7 +423,7 @@ onUnmounted(() => {
           <h1>{{ branchWorksView ? 'Заявки отделения' : section }}</h1>
         </div>
         <div
-          v-if="!branchWorksView && !['Реестр', analyticsSection, adminSection, worksSection].includes(section)"
+          v-if="!branchWorksView && !['Реестр', analyticsSection, adminSection, worksSection, networkSection].includes(section)"
           class="heading-controls"
         >
           <label v-if="branches.length > 1" class="branch-selector">
@@ -456,6 +481,20 @@ onUnmounted(() => {
         @busy="assistantBusy = $event"
       />
 
+      <KeepAlive>
+        <NetworkDashboard
+          v-if="section === networkSection"
+          :key="account.user_id"
+          :account="account"
+          :branch="activeBranch"
+          :catalog="catalog"
+          @context="setAssistantContext"
+          @open-branch="openRegistryCard"
+          @metering="openNetworkMetering"
+          @works="openBranchWorks"
+        />
+      </KeepAlive>
+
       <Admin
         v-if="section === adminSection && account.can_administer"
         :branches="branches"
@@ -463,7 +502,7 @@ onUnmounted(() => {
         :refresh-directory="refreshDirectory"
         @open-branch="openRegistryCard"
       />
-      <div v-else-if="section !== 'Реестр' && !selected" class="panel empty-panel">
+      <div v-else-if="section !== networkSection && section !== 'Реестр' && !selected" class="panel empty-panel">
         <h2>Нет доступных отделений</h2>
         <p>Обратитесь к администратору для назначения доступа к отделениям.</p>
       </div>
@@ -478,7 +517,7 @@ onUnmounted(() => {
         @works="(id) => openSection(worksSection, id)"
       />
       <component
-        v-else
+        v-else-if="section !== networkSection"
         :is="sections[section]"
         @context="setAssistantContext"
         :key="section === 'Учёт' ? section + selected : section"

@@ -33,7 +33,8 @@ for (const [login, role] of Object.entries(roles)) {
   if (login === 'admin') {
     const archive = listed.filter((item) => item.branch_id.startsWith('OPS-'))
     assert.equal(archive.length, 36)
-    assert.equal(new Set(me.branch_ids).size, 41)
+    assert.equal(listed.filter((item) => item.branch_id.startsWith('NET-')).length, 240)
+    assert.equal(new Set(me.branch_ids).size, 281)
     assert.deepEqual([...new Set(archive.map((item) => item.region_id))].sort(), ['23', '24', '47'])
     assert.ok(me.branch_ids.includes('branch-a') && me.branch_ids.includes('branch-b'))
     continue
@@ -162,7 +163,9 @@ assert.match(employeeCard.recommendation, /Группа не расширяла�
 const catalog = await call('catalog', { as: 'employee' })
 assert.deepEqual(catalog.resources.map((r) => r.resource_id), ['EL', 'GAS', 'HEAT', 'water'])
 assert.equal(catalog.resources.find((r) => r.resource_id === 'water').unit, 'м³')
-assert.deepEqual(catalog.branch_types.map((t) => t.id).sort(), ['district', 'rural', 'urban'])
+assert.deepEqual(catalog.branch_types.map((t) => t.id).sort(), [
+  'district', 'logistics_center', 'office', 'ops', 'rural', 'sorting_center', 'urban', 'warehouse',
+])
 assert.equal(catalog.custom_fields.length, 4)
 const network = await call('networkUsage', { as: 'manager', period: '2026-10' })
 assert.deepEqual(
@@ -375,3 +378,5 @@ console.log(
       ? ', включая жизненный цикл заявки.'
       : '.'),
 )
+
+if (process.argv.includes('--workflow')) await import('./network-smoke.mjs')

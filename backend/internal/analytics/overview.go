@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/shopspring/decimal"
 	"postcode.energy/backend/internal/metering"
@@ -72,12 +73,13 @@ type ResourceMetric struct {
 
 type OverviewRow struct {
 	registry.Branch
-	Attendance  *Attendance      `json:"attendance"`
-	Metrics     []ResourceMetric `json:"metrics"`
-	Priority    *string          `json:"priority_rub"`
-	Rank        *int             `json:"rank"`
-	RankStatus  string           `json:"rank_status"`
-	RankReasons []string         `json:"rank_reasons"`
+	Attendance      *Attendance      `json:"attendance"`
+	Metrics         []ResourceMetric `json:"metrics"`
+	EfficiencyIndex *string          `json:"efficiency_index,omitempty"`
+	Priority        *string          `json:"priority_rub"`
+	Rank            *int             `json:"rank"`
+	RankStatus      string           `json:"rank_status"`
+	RankReasons     []string         `json:"rank_reasons"`
 }
 
 type OverviewSummary struct {
@@ -98,9 +100,24 @@ type Overview struct {
 	Summary   OverviewSummary     `json:"summary"`
 }
 
+func overviewProfileKind(branch registry.Branch) string {
+	switch branch.TypeID {
+	case "urban", "district", "rural":
+		return "ops"
+	case "":
+		if branch.ID == "branch-a" || branch.ID == "branch-b" {
+			return "ops"
+		}
+		return ""
+	default:
+		return branch.TypeID
+	}
+}
+
 func (s OverviewService) Overview(ctx context.Context, scope []string, query OverviewQuery) (Overview, error) {
 	result := Overview{Period: query.Period, RegionID: query.RegionID, Selected: []string{}, Resources: []registry.Resource{}, Regions: []registry.Option{}, Weather: []Weather{}, Rows: []OverviewRow{}}
-	if !contextPeriod(query.Period) {
+	month, err := time.Parse("2006-01", query.Period)
+	if !contextPeriod(query.Period) || err != nil {
 		return result, metering.ErrInvalid
 	}
 	branches, err := s.Directory.Branches(ctx, scope, registry.BranchFilter{})
@@ -184,6 +201,15 @@ func (s OverviewService) Overview(ctx context.Context, scope []string, query Ove
 					metric.Quantity, metric.Cost, metric.CostStatus, metric.Unit = value.Quantity, value.Cost, value.CostStatus, value.Unit
 					metric.Status = "clarify_data"
 					if value.Quantity != nil && value.Coverage == "complete" {
+						if resource.ID == "EL" && value.Unit == "kWh" {
+							if area, err := decimal.NewFromString(branch.Area); err == nil && area.IsPositive() {
+								expected := area.Mul(ElectricityProfile(overviewProfileKind(branch), month.Month()))
+								if actual, err := decimal.NewFromString(*value.Quantity); err == nil && expected.IsPositive() {
+									eff := index(actual, expected).StringFixed(2)
+									row.EfficiencyIndex = &eff
+								}
+							}
+						}
 						metric.PerM2, metric.PerM2Status = specific(value.Quantity, branch.Area, "missing_area")
 						metric.PerVisitorStatus = "missing_attendance"
 						if row.Attendance != nil && row.Attendance.Visitors != nil {

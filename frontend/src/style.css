@@ -302,19 +302,6 @@ code { overflow-wrap: anywhere; }
   box-shadow: var(--shadow-sm);
 }
 
-.intro-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 11px;
-  margin-bottom: 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .85);
-  border: 1px solid var(--stroke);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .intro h1 {
   position: relative;
   z-index: 1;
@@ -359,6 +346,7 @@ code { overflow-wrap: anywhere; }
 .login-form .login-submit { min-height: 46px; margin: 12px 0 0; }
 .login-demo { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--stroke); font-size: 13px; }
 .login-demo-title { color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+.login-demo-subtitle { margin-top: 10px; }
 .demo-roles {
   display: flex;
   flex-wrap: wrap;
@@ -427,6 +415,9 @@ input::file-selector-button {
   max-width: 100%;
   font-weight: 400;
 }
+.p-select-overlay {
+  z-index: 1200 !important;
+}
 .p-select-label {
   min-width: 0;
   overflow: hidden;
@@ -438,7 +429,7 @@ input::file-selector-button {
 }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: start; }
-th, td { padding: 12px 12px; border-bottom: 1px solid var(--stroke); }
+th, td { padding: 12px 12px; border-bottom: 1px solid var(--stroke); text-align: start; vertical-align: middle; }
 th { background: var(--surface-soft); color: var(--muted); font-size: 12.5px; font-weight: 650; }
 th:first-child { border-start-start-radius: 10px; }
 th:last-child { border-start-end-radius: 10px; }

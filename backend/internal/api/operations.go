@@ -43,10 +43,13 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		}
 		return work, err
 	}))
-	mux.HandleFunc("POST "+root+"/branches/{branch}/works/{work}/transition", s.protect(registry.Assign, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+	mux.HandleFunc("POST "+root+"/branches/{branch}/works/{work}/transition", s.protect(registry.Perform, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		var p operations.TransitionInput
 		if err := decode(r, &p); err != nil {
 			return nil, err
+		}
+		if a.Role == "branch_manager" && p.Status != "in_progress" && p.Status != "completed" {
+			return nil, HTTPError{http.StatusForbidden, "Ответственный может начать и завершить назначенную работу"}
 		}
 		return planner.Transition(ctx, r.PathValue("branch"), r.PathValue("work"), p)
 	}))

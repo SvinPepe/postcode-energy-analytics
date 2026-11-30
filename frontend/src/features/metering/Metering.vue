@@ -108,7 +108,7 @@ const exportFormatOptions = [
   { value: 'csv', label: 'CSV' },
 ]
 const unit = computed(() => active.value?.unit_label || active.value?.unit || '')
-const canRecord = computed(() => props.role === 'employee')
+const canRecord = computed(() => ['employee', 'branch_manager'].includes(props.role))
 const canExport = computed(() => current.value?.period === period.value && !loading.value)
 const samplePath = {
   'branch-b': '/examples/readings-branch-b.csv',

@@ -2,6 +2,7 @@
 defineProps({ name: { type: String, required: true } })
 
 const shapes = {
+  Сеть: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15',
   Реестр: 'M4 21V8l8-4 8 4v13M2 21h20M9 21v-7h6v7M9 10h.01M15 10h.01',
   Учёт: 'M13 2 4 14h7l-1 8 10-12h-7l1-8Z',
   Аналитика: 'M4 4v16h16M8 15l4-4 3 2 5-6',

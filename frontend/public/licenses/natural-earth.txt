@@ -1,0 +1,8 @@
+Source: Natural Earth, Admin 1 – States, Provinces, 1:10m (v5.1.1).
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/
+https://github.com/nvkelso/natural-earth-vector/tree/v5.1.1
+
+License: public domain.
+https://www.naturalearthdata.com/about/terms-of-use/
+
+The application bundles a simplified subset for its network overview.

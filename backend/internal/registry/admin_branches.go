@@ -169,7 +169,10 @@ func saveBranchBase(ctx context.Context, tx *sql.Tx, id string, input BranchInpu
 	if err := ValidateRegion(ctx, tx, input.RegionID); err != nil {
 		return false, err
 	}
-	query := `UPDATE branches SET name=$2,region_id=$3,area_m2=$4,consumer_category=$5,includes_vat=$6 WHERE branch_id=$1`
+	query := `UPDATE branches SET name=$2,region_id=$3,area_m2=$4,consumer_category=$5,includes_vat=$6,
+ city_id=CASE WHEN region_id=$3 THEN city_id END,
+ latitude=CASE WHEN region_id=$3 THEN latitude END,
+ longitude=CASE WHEN region_id=$3 THEN longitude END WHERE branch_id=$1`
 	if create {
 		query = `INSERT INTO branches (branch_id,name,region_id,area_m2,consumer_category,includes_vat) VALUES ($1,$2,$3,$4,$5,$6)`
 	}

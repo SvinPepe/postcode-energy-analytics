@@ -20,8 +20,10 @@ import {
 } from '../../api'
 import SignalComparisonChart from '../../components/charts/SignalComparisonChart.vue'
 import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
+import { renderAnswer } from './assistantMarkdown.js'
 
 const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
+const canRequest = computed(() => ['regional_manager', 'city_manager'].includes(props.role))
 const emit = defineEmits(['works'])
 const toast = useToast()
 const period = ref(props.initialPeriod || '2026-10'),
@@ -266,7 +268,7 @@ async function request(card) {
 
       <div class="alert-actions">
         <Button
-          v-if="role === 'regional_manager' && card.queue === 'check_consumption'"
+          v-if="canRequest && card.queue === 'check_consumption'"
           label="Запросить проверку"
           :disabled="busy"
           @click="request(card)"
@@ -274,7 +276,7 @@ async function request(card) {
       </div>
 
       <section
-        v-if="role === 'regional_manager'"
+        v-if="canRequest"
         class="recommendation"
         aria-label="Рекомендация по карточке"
       >
@@ -307,10 +309,12 @@ async function request(card) {
           <template v-else-if="recommendation">
             <small v-if="recommendation.source === 'llm'">Ответ DeepSeek</small>
             <p v-else class="muted">Сейчас доступна рекомендация по правилам.</p>
-            <p
-              v-if="recommendation.source === 'llm' || recommendation.answer !== card.recommendation"
-              class="recommendation-answer"
-            >
+            <div
+              v-if="recommendation.source === 'llm'"
+              class="recommendation-answer recommendation-markdown"
+              v-html="renderAnswer(recommendation.answer)"
+            ></div>
+            <p v-else-if="recommendation.answer !== card.recommendation" class="recommendation-answer">
               {{ recommendation.answer }}
             </p>
           </template>
@@ -373,5 +377,63 @@ async function request(card) {
   background: var(--blue-soft);
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+.recommendation-markdown {
+  white-space: normal;
+  line-height: 1.6;
+}
+.recommendation-markdown :deep(> :first-child) {
+  margin-top: 0;
+}
+.recommendation-markdown :deep(> :last-child) {
+  margin-bottom: 0;
+}
+.recommendation-markdown :deep(h1),
+.recommendation-markdown :deep(h2),
+.recommendation-markdown :deep(h3) {
+  font-size: 1.05em;
+  margin: 14px 0 6px;
+}
+.recommendation-markdown :deep(ul),
+.recommendation-markdown :deep(ol) {
+  padding-left: 1.5rem;
+}
+.recommendation-markdown :deep(pre),
+.recommendation-markdown :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.recommendation-markdown :deep(table) {
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.recommendation-markdown :deep(th) {
+  background: var(--surface);
+  font-weight: 650;
+}
+.recommendation-markdown :deep(th),
+.recommendation-markdown :deep(td) {
+  padding: 6px 10px;
+  border: 1px solid var(--stroke);
+  text-align: left;
+  vertical-align: top;
+}
+.recommendation-markdown :deep(pre) {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.recommendation-markdown :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
+  color: var(--muted);
 }
 </style>
