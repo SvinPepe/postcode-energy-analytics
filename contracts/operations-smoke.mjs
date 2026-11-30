@@ -38,6 +38,57 @@ assert.equal(archived.length, 768);
 response("works", archived);
 assert.equal((await call("/contractors", "admin")).length, 12);
 assert.ok((await call("/reminders", "admin")).length > 0);
+const kind = "ops_check_" + Date.now();
+await call(
+  "/admin/catalog/work_types",
+  "admin",
+  "POST",
+  { id: kind, name: "Диагностика вентиляции" },
+  201,
+);
+assert.ok(
+  (await call("/catalog", "head")).work_types.some((t) => t.id === kind),
+);
+const headPlan = await call(
+  "/branches/branch-a/planned-works",
+  "head",
+  "POST",
+  {
+    title: "Проверка нового вида работ",
+    work_type: kind,
+    assignee: "",
+    due_date: "2026-12-08",
+    contractor_id: "",
+  },
+);
+assert.equal(headPlan.status, "requested");
+assert.equal(headPlan.work_type, kind);
+const contractorPlan = await call(
+  "/branches/OPS-47-005/planned-works",
+  "USR-OPERATIONS-47",
+  "POST",
+  {
+    title: "Проверка подрядчика",
+    work_type: "maintenance",
+    assignee: "Инженер",
+    due_date: "2026-12-08",
+    contractor_id: "CTR-47-maintenance",
+  },
+);
+assert.equal(contractorPlan.contractor_id, "CTR-47-maintenance");
+await call(
+  "/branches/OPS-47-005/works/" + contractorPlan.work_id + "/contractor",
+  "USR-OPERATIONS-47",
+  "PUT",
+  { contractor_id: "" },
+);
+const restoredContractor = await call(
+  "/branches/OPS-47-005/works/" + contractorPlan.work_id + "/contractor",
+  "USR-OPERATIONS-47",
+  "PUT",
+  { contractor_id: "CTR-47-maintenance" },
+);
+assert.equal(restoredContractor.contractor_id, "CTR-47-maintenance");
 const body = {
   title: "Проверка вентиляции",
   work_type: "maintenance",
@@ -66,11 +117,30 @@ response("planWork", planned);
 assert.equal(planned.original_basis, null);
 assert.equal(planned.current_calculation_ref, null);
 const path = "/branches/branch-a/works/" + planned.work_id;
-assert.equal((await call('/reminders','operations')).filter(r=>r.work_id===planned.work_id).length,2);
-await call(path,'operations','PATCH',{assignee:'Дежурный инженер',due_date:'2026-12-09'});
-assert.deepEqual((await call('/reminders','operations')).filter(r=>r.work_id===planned.work_id).map(r=>r.scheduled_on),['2026-12-06','2026-12-09']);
-await call(path+'/contractor','operations','PUT',{contractor_id:'CTR-47-maintenance'},400);
-await call(path+'/contractor','operations','PUT',{contractor_id:''});
+assert.equal(
+  (await call("/reminders", "operations")).filter(
+    (r) => r.work_id === planned.work_id,
+  ).length,
+  2,
+);
+await call(path, "operations", "PATCH", {
+  assignee: "Дежурный инженер",
+  due_date: "2026-12-09",
+});
+assert.deepEqual(
+  (await call("/reminders", "operations"))
+    .filter((r) => r.work_id === planned.work_id)
+    .map((r) => r.scheduled_on),
+  ["2026-12-06", "2026-12-09"],
+);
+await call(
+  path + "/contractor",
+  "operations",
+  "PUT",
+  { contractor_id: "CTR-47-maintenance" },
+  400,
+);
+await call(path + "/contractor", "operations", "PUT", { contractor_id: "" });
 
 await call(
   path + "/transition",
@@ -119,7 +189,12 @@ const race = await Promise.all(
   ),
 );
 assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
-assert.equal((await call('/reminders','operations')).filter(r=>r.work_id===planned.work_id).length,0);
+assert.equal(
+  (await call("/reminders", "operations")).filter(
+    (r) => r.work_id === planned.work_id,
+  ).length,
+  0,
+);
 await call(
   path,
   "operations",

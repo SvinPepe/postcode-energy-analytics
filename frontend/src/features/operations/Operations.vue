@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import Button from "primevue/button";
+import Dialog from "primevue/dialog";
 import { api, branchPath, number } from "../../api";
 const props = defineProps(["branch", "branches", "role", "catalog"]);
 const works = ref([]),
@@ -61,6 +62,20 @@ const filtered = computed(() =>
           .includes(query.value.toLowerCase())),
   ),
 );
+const page = ref(1);
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(filtered.value.length / 30)),
+);
+const pageWorks = computed(() =>
+  filtered.value.slice((page.value - 1) * 30, page.value * 30),
+);
+const filteredReminders = computed(() => {
+  const ids = new Set(filtered.value.map((w) => w.work_id));
+  return reminders.value.filter((r) => ids.has(r.work_id));
+});
+watch([scope, status, query], () => {
+  page.value = 1;
+});
 const days = computed(() =>
   [
     ...new Set(
@@ -141,8 +156,20 @@ const assign = (w) =>
       },
     }),
   );
-const setContractor = w => run(()=>api(branchPath(w.branch_id)+'/works/'+w.work_id+'/contractor',{method:'PUT',body:{contractor_id:forms.value[w.work_id].contractor_id}}));
-const workContractors = w => contractors.value.filter(c=>c.work_type===(w.work_type||'inspection')&&c.region_id===props.branches?.find(b=>b.branch_id===w.branch_id)?.region_id);
+const setContractor = (w) =>
+  run(() =>
+    api(branchPath(w.branch_id) + "/works/" + w.work_id + "/contractor", {
+      method: "PUT",
+      body: { contractor_id: forms.value[w.work_id].contractor_id },
+    }),
+  );
+const workContractors = (w) =>
+  contractors.value.filter(
+    (c) =>
+      c.work_type === (w.work_type || "inspection") &&
+      c.region_id ===
+        props.branches?.find((b) => b.branch_id === w.branch_id)?.region_id,
+  );
 const transition = (w, target) =>
   run(() =>
     api(branchPath(w.branch_id) + "/works/" + w.work_id + "/transition", {
@@ -271,7 +298,7 @@ onMounted(() => run(async () => {}));
   <section v-if="view === 'journal'" class="panel">
     <p>{{ filtered.length }} работ</p>
     <button
-      v-for="w in filtered"
+      v-for="w in pageWorks"
       :key="w.work_id"
       class="work-row"
       @click="open(w)"
@@ -284,6 +311,11 @@ onMounted(() => run(async () => {}));
         }}{{ overdue(w) ? " — просрочено" : "" }}</span
       >
     </button>
+    <nav class="tabs" aria-label="Страницы журнала" v-if="pageCount > 1">
+      <Button label="Назад" :disabled="page === 1" @click="page--" />
+      <span>Страница {{ page }} из {{ pageCount }}</span>
+      <Button label="Далее" :disabled="page === pageCount" @click="page++" />
+    </nav>
   </section>
   <section v-if="view === 'calendar'" class="panel">
     <label>Месяц<input type="month" v-model="month" /></label>
@@ -330,91 +362,120 @@ onMounted(() => run(async () => {}));
       {{ branchName(w.branch_id) }}
     </button>
     <h2>Напоминания по работам</h2>
-    <p
-      v-for="r in reminders.filter((r) => !scope || r.branch_id === scope)"
+    <button
+      v-for="r in filteredReminders"
       :key="r.reminder_id"
+      class="work-row"
+      @click="open(works.find((w) => w.work_id === r.work_id))"
     >
       {{ r.scheduled_on }} — {{ r.title }} — {{ branchName(r.branch_id) }}
-    </p>
+    </button>
   </section>
-  <section v-if="selected" class="panel" aria-label="Карточка работы">
-    <Button label="Закрыть карточку" @click="selected = null" />
-    <h2>{{ selected.title || "Проверка расхода" }}</h2>
-    <p>{{ branchName(selected.branch_id) }} — {{ names[selected.status] }}</p>
-    <p>{{ selected.original_basis?.recommendation }}</p>
-    <template v-if="selected.current_calculation_ref?.resource_id"
-      ><p>
-        При запросе: {{ number(selected.original_basis.actual_quantity) }}
-        {{ selected.original_basis.unit }}
-      </p>
+  <Dialog
+    :visible="!!selected"
+    modal
+    header="Карточка работы"
+    :style="{ width: '48rem', maxWidth: '95vw' }"
+    @update:visible="selected = null"
+  >
+    <section v-if="selected" aria-label="Карточка работы">
+      <Button label="Закрыть карточку" @click="selected = null" />
+      <h2>{{ selected.title || "Проверка расхода" }}</h2>
+      <p>{{ branchName(selected.branch_id) }} — {{ names[selected.status] }}</p>
+      <p>{{ selected.original_basis?.recommendation }}</p>
+      <template v-if="selected.current_calculation_ref?.resource_id"
+        ><p>
+          При запросе: {{ number(selected.original_basis.actual_quantity) }}
+          {{ selected.original_basis.unit }}
+        </p>
+        <p>
+          Сейчас:
+          {{
+            current[selected.work_id]?.unavailable
+              ? "Расчёт недоступен"
+              : number(current[selected.work_id]?.quantity)
+          }}
+          {{ current[selected.work_id]?.unit }}
+        </p></template
+      >
       <p>
-        Сейчас:
+        Исполнитель: {{ selected.assignee || "Не назначен" }}. Срок:
+        {{ selected.due_date || "Не назначен" }}
+      </p>
+      <p v-if="selected.contractor_id">
+        Подрядчик:
         {{
-          current[selected.work_id]?.unavailable
-            ? "Расчёт недоступен"
-            : number(current[selected.work_id]?.quantity)
+          contractors.find((c) => c.contractor_id === selected.contractor_id)
+            ?.name || selected.contractor_id
         }}
-        {{ current[selected.work_id]?.unit }}
-      </p></template
-    >
-    <p>
-      Исполнитель: {{ selected.assignee || "Не назначен" }}. Срок:
-      {{ selected.due_date || "Не назначен" }}
-    </p>
-    <p v-if="selected.contractor_id">
-      Подрядчик:
-      {{
-        contractors.find((c) => c.contractor_id === selected.contractor_id)
-          ?.name || selected.contractor_id
-      }}
-    </p>
-    <p v-if="selected.result">Результат: {{ selected.result }}</p>
-    <template v-if="role === 'operations'"
-      ><form
-        v-if="['requested', 'assigned'].includes(selected.status)"
-        class="fields"
-        @submit.prevent="assign(selected)"
-      >
-        <label
-          >Исполнитель<input
-            v-model="forms[selected.work_id].assignee"
-            required
-            maxlength="200" /></label
-        ><label
-          >Срок<input
-            type="date"
-            v-model="forms[selected.work_id].due_date"
-            required /></label
-        ><Button type="submit" label="Сохранить назначение" :disabled="busy" />
-        <label>Подрядчик<select v-model="forms[selected.work_id].contractor_id"><option value="">Без подрядчика</option><option v-for="c in workContractors(selected)" :key="c.contractor_id" :value="c.contractor_id">{{c.name}}</option></select></label>
-        <Button label="Сохранить подрядчика" :disabled="busy" @click="setContractor(selected)" />
-      </form>
-      <div
-        v-if="!['completed', 'cancelled'].includes(selected.status)"
-        class="fields"
-      >
-        <label
-          >Результат или причина отмены<textarea
-            v-model="forms[selected.work_id].result"
-            maxlength="4000"
-          /></label
-        ><Button
-          v-if="selected.status === 'assigned'"
-          label="Начать работу"
-          :disabled="busy"
-          @click="transition(selected, 'in_progress')"
-        /><Button
-          v-if="selected.status === 'in_progress'"
-          label="Завершить работу"
-          :disabled="busy || !forms[selected.work_id].result.trim()"
-          @click="transition(selected, 'completed')"
-        /><Button
-          label="Отменить работу"
-          :disabled="busy || !forms[selected.work_id].result.trim()"
-          @click="transition(selected, 'cancelled')"
-        /></div
-    ></template>
-  </section>
+      </p>
+      <p v-if="selected.result">Результат: {{ selected.result }}</p>
+      <template v-if="role === 'operations'"
+        ><form
+          v-if="['requested', 'assigned'].includes(selected.status)"
+          class="fields"
+          @submit.prevent="assign(selected)"
+        >
+          <label
+            >Исполнитель<input
+              v-model="forms[selected.work_id].assignee"
+              required
+              maxlength="200" /></label
+          ><label
+            >Срок<input
+              type="date"
+              v-model="forms[selected.work_id].due_date"
+              required /></label
+          ><Button
+            type="submit"
+            label="Сохранить назначение"
+            :disabled="busy"
+          />
+          <label
+            >Подрядчик<select v-model="forms[selected.work_id].contractor_id">
+              <option value="">Без подрядчика</option>
+              <option
+                v-for="c in workContractors(selected)"
+                :key="c.contractor_id"
+                :value="c.contractor_id"
+              >
+                {{ c.name }}
+              </option>
+            </select></label
+          >
+          <Button
+            label="Сохранить подрядчика"
+            :disabled="busy"
+            @click="setContractor(selected)"
+          />
+        </form>
+        <div
+          v-if="!['completed', 'cancelled'].includes(selected.status)"
+          class="fields"
+        >
+          <label
+            >Результат или причина отмены<textarea
+              v-model="forms[selected.work_id].result"
+              maxlength="4000"
+            /></label
+          ><Button
+            v-if="selected.status === 'assigned'"
+            label="Начать работу"
+            :disabled="busy"
+            @click="transition(selected, 'in_progress')"
+          /><Button
+            v-if="selected.status === 'in_progress'"
+            label="Завершить работу"
+            :disabled="busy || !forms[selected.work_id].result.trim()"
+            @click="transition(selected, 'completed')"
+          /><Button
+            label="Отменить работу"
+            :disabled="busy || !forms[selected.work_id].result.trim()"
+            @click="transition(selected, 'cancelled')"
+          /></div
+      ></template>
+    </section>
+  </Dialog>
 </template>
 <style scoped>
 .tabs {
