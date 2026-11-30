@@ -80,7 +80,15 @@ async function load() {
   ])
   updateDirectory(list, nextCatalog)
   account.value = actor
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('energy.navigation.' + actor.user_id) || 'null')
+    if (saved && availableSections.value.includes(saved.section)) section.value = saved.section
+    if (saved && list.some(b => b.branch_id === saved.branch)) selected.value = saved.branch
+  } catch { /* A stale navigation preference must not prevent login. */ }
 }
+watch([section, selected], () => {
+  if (account.value) sessionStorage.setItem('energy.navigation.' + account.value.user_id, JSON.stringify({section:section.value,branch:selected.value}))
+})
 function updateDirectory(list, nextCatalog) {
   setCatalog(nextCatalog)
   catalog.value = nextCatalog
@@ -133,6 +141,7 @@ async function enter() {
   }
 }
 function logout() {
+  if (account.value) sessionStorage.removeItem('energy.navigation.' + account.value.user_id)
   plannedDraft.value = null
   sessionStorage.removeItem('energy.token')
   account.value = null
