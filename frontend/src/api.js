@@ -22,7 +22,7 @@ async function parseError(res, path) {
     window.dispatchEvent(new Event('session-expired'))
   }
   const error = new Error(
-    path === '/login'
+    path === '/login' && res.status < 500
       ? result?.message || 'Проверьте логин и пароль.'
       : result?.message || `Ошибка запроса (${res.status})`,
   )
@@ -80,17 +80,18 @@ export const periodQuery = (period, resourceId = 'water') =>
   '&period=' +
   encodeURIComponent(period)
 
-export function prevPeriod(period) {
+/** Shifts a YYYY-MM period string by deltaMonths; returns '' for invalid periods. */
+export function shiftPeriod(period, deltaMonths) {
   const match = /^([0-9]{4})-(0[1-9]|1[0-2])$/.exec(String(period || ''))
   if (!match) return ''
-  let year = Number(match[1])
-  let month = Number(match[2]) - 1
-  if (month === 0) {
-    month = 12
-    year -= 1
-  }
+  const total = Number(match[1]) * 12 + (Number(match[2]) - 1) + deltaMonths
+  if (total < 0) return ''
+  const year = Math.floor(total / 12)
+  const month = (total % 12) + 1
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
 }
+
+export const prevPeriod = (period) => shiftPeriod(period, -1)
 
 function parseScaled(value) {
   const str = String(value).trim()
@@ -148,12 +149,19 @@ export function setCatalog(catalog) {
   for (const r of catalog?.resources || []) resourceNames[r.resource_id] = r.name
 }
 
-export const number = (value) =>
+/** Formats a numeric value in Russian locale with up to maxDigits fractional digits (default 2). */
+export const number = (value, maxDigits = 2) =>
   value == null
     ? 'Нет данных'
-    : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 }).format(
+    : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: maxDigits }).format(
         Number(value),
       )
+
+/** Rounds long decimal literals (>=3 fractional digits) embedded in backend prose to 2 decimals. */
+export const formatTextNumbers = (text) =>
+  typeof text === 'string'
+    ? text.replace(/\b\d+\.\d{3,}\b/g, (match) => number(match, 2))
+    : text
 
 export const money = (value) =>
   value == null
