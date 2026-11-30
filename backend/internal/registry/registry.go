@@ -49,6 +49,9 @@ type Actor struct {
 	Login     string   `json:"login"`
 	Role      string   `json:"role"`
 	BranchIDs []string `json:"branch_ids"`
+	RegionID  string   `json:"region_id,omitempty"`
+	CityID    string   `json:"city_id,omitempty"`
+	BranchID  string   `json:"branch_id,omitempty"`
 
 	archiveScope bool
 }
@@ -211,6 +214,7 @@ const (
 	Record     Action = "record"
 	Request    Action = "request"
 	Assign     Action = "assign"
+	Perform    Action = "perform_work"
 	PlanWork   Action = "plan_work"
 	PhotoWrite Action = "photo_write"
 	ResetDemo  Action = "reset_demo"
@@ -225,13 +229,15 @@ func (a Actor) Allows(action Action, branch string) bool {
 	case Read:
 		return true
 	case Record:
-		return a.Role == "employee"
+		return a.Role == "employee" || a.Role == "branch_manager"
 	case Request, Explain:
-		return a.Role == "regional_manager"
+		return a.Role == "regional_manager" || a.Role == "city_manager"
 	case Assign:
 		return a.Role == "operations"
+	case Perform:
+		return a.Role == "operations" || a.Role == "branch_manager"
 	case PlanWork:
-		return a.Role == "operations" || a.Role == "admin" || a.Role == "branch_manager"
+		return a.Role == "operations" || a.Role == "admin" || a.Role == "branch_manager" || a.Role == "city_manager"
 	case PhotoWrite:
 		return a.Role == "admin" || a.Role == "branch_manager" || a.Role == "employee"
 	case ResetDemo, Administer:

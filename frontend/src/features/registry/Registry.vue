@@ -60,7 +60,7 @@ const visibleBranches = computed(() => {
       (region.value === '__all__' || b.region_id === region.value) &&
       (type.value === '__all__' || b.type_id === type.value) &&
       (!term ||
-        `${b.name} ${b.branch_id} ${regionLabel(b)} ${b.type_name || ''}`
+        `${b.name} ${b.branch_id} ${b.address || ''} ${regionLabel(b)} ${b.type_name || ''}`
           .toLocaleLowerCase('ru')
           .includes(term)),
   )
@@ -241,12 +241,12 @@ async function removePhoto(id) {
   <div :class="{ 'registry-layout': hasBranchChoice, 'mobile-card-active': mobileShowCard }">
     <section v-if="hasBranchChoice || !branches.length" class="panel registry-list-panel">
       <div class="toolbar">
-        <h2>Отделения <span v-if="visibleBranches.length" class="count-pill">{{ visibleBranches.length }}</span></h2>
+        <h2>Объекты <span v-if="visibleBranches.length" class="count-pill">{{ visibleBranches.length }}</span></h2>
       </div>
       <div v-if="hasBranchChoice" class="registry-filters">
         <label class="filter-search">
-          Поиск ОПС
-          <InputText v-model="search" type="search" placeholder="Название, код или регион" />
+          Поиск объекта
+          <InputText v-model="search" type="search" placeholder="Название, адрес, код или регион" />
         </label>
         <label>
           Регион
@@ -258,7 +258,7 @@ async function removePhoto(id) {
         </label>
       </div>
 
-      <div v-if="visibleBranches.length" class="branch-list" tabindex="0" role="listbox" aria-label="Список отделений">
+      <div v-if="visibleBranches.length" class="branch-list" tabindex="0" role="listbox" aria-label="Список объектов">
         <button
           v-for="b in visibleBranches"
           :key="b.branch_id"
@@ -269,11 +269,14 @@ async function removePhoto(id) {
           :aria-selected="b.branch_id === branchID"
           @click="openCard(b.branch_id)"
         >
-          <div class="branch-item-main">
+          <div class="branch-item-top">
             <strong>{{ b.name }}</strong>
-            <small>{{ regionLabel(b) }}<template v-if="b.type_name"> · {{ b.type_name }}</template></small>
+            <span class="branch-code">{{ b.branch_id }}</span>
           </div>
-          <span class="branch-code">{{ b.branch_id }}</span>
+          <div class="branch-item-sub">
+            <small class="branch-meta-line">{{ regionLabel(b) }}<template v-if="b.type_name"> · {{ b.type_name }}</template></small>
+            <small v-if="b.address" class="branch-address-line" :title="b.address">{{ b.address }}</small>
+          </div>
         </button>
       </div>
       <p v-else-if="branches.length" class="muted" role="status">По этим фильтрам отделений нет.</p>
@@ -445,7 +448,7 @@ async function removePhoto(id) {
 <style scoped>
 .registry-layout {
   display: grid;
-  grid-template-columns: minmax(250px, 0.84fr) minmax(0, 1.36fr);
+  grid-template-columns: minmax(310px, 0.96fr) minmax(0, 1.34fr);
   align-items: start;
   gap: 18px;
 }
@@ -494,12 +497,10 @@ async function removePhoto(id) {
   padding-right: 2px;
 }
 .branch-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
+  display: grid;
+  gap: 4px;
   width: 100%;
-  padding: 11px 13px;
+  padding: 10px 13px;
   border: 1px solid var(--stroke);
   border-radius: 12px;
   background: var(--surface);
@@ -516,14 +517,33 @@ async function removePhoto(id) {
   border-color: var(--action);
   background: var(--blue-selected);
 }
-.branch-item-main {
+.branch-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
 }
-.branch-item-main strong {
-  display: block;
-  font-size: 14px;
+.branch-item-top strong {
+  font-size: 13.5px;
   font-weight: 650;
-  margin-bottom: 2px;
+  line-height: 1.3;
+  min-width: 0;
+}
+.branch-item-sub {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.branch-meta-line,
+.branch-address-line {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .branch-code {
   flex: 0 0 auto;
@@ -531,7 +551,7 @@ async function removePhoto(id) {
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 .branch-item.selected .branch-code {

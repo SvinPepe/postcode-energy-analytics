@@ -42,6 +42,10 @@ request('recordReading', await example('reading'))
 response('listPhotos', await example('photos'))
 for (const card of await example('branch-cards')) response('branch', card)
 const overview = response('analyticsOverview', await example('analytics-overview'))
+const network = response('networkAnalytics', await example('network'))
+assert.equal(network.level, 'object')
+assert.equal(network.rows[0].index, '163.00')
+assert.equal(network.summary.assessed_count, 1)
 assert.equal(overview.rows[0].metrics[0].quantity_per_visitor, '0.035')
 assert.equal(overview.rows[0].priority_rub, '302.40')
 assert.equal(overview.rows[0].rank, 1)
@@ -69,7 +73,7 @@ request('recordMeterEvent', metering.event)
 response('importReadingsReport', metering.report)
 response('calculation', { ...bOct, meters: [{ ...bOct.meters[0], counter_events: [metering.event] }] })
 console.log(
-  'OpenAPI и примеры карточек, расчётов А/Б, замера, заявки и административных форм прошли проверку.',
+  'OpenAPI и примеры сетевой сводки, карточек, расчётов А/Б, замера, заявки и административных форм прошли проверку.',
 )
 
 const plannedWork = await example('operations')

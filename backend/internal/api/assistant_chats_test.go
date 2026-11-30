@@ -17,6 +17,7 @@ func TestNamedChatsPageAndSessionContinuity(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"local","question":"Расход воды?","context":{"section":"Учёт","branch_id":"branch-b","resource_id":"water","period":"2026-10"}}`,
 		`{"model":"local","question":"А в сентябре?","context":{"section":"Реестр","period":"2026-09"}}`,
+		`{"model":"local","question":"Обзор сети?","context":{"section":"Сеть","period":"2026-10"}}`,
 	} {
 		r := doReq(h, "POST", path+"/messages", "t-emp", []byte(body), "application/json")
 		if r.Code != 200 {
@@ -27,7 +28,7 @@ func TestNamedChatsPageAndSessionContinuity(t *testing.T) {
 	// conversation IDs remain token-bound (covered by their existing test).
 	doReq(h, "DELETE", "/api/v1/assistant/conversations", "t-emp", nil, "")
 	r := doReq(h, "GET", path, "t-emp-other-session", nil, "")
-	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &chat) != nil || len(chat.Turns) != 2 {
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &chat) != nil || len(chat.Turns) != 3 {
 		t.Fatalf("restore: %d %s", r.Code, r.Body)
 	}
 	for _, method := range []string{"GET", "DELETE", "PATCH"} {

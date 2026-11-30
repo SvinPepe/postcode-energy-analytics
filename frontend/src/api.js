@@ -172,8 +172,10 @@ export const money = (value) =>
       }).format(Number(value))
 
 export const roles = {
+  federal_manager: 'Федеральный менеджер',
+  city_manager: 'Городской менеджер',
   employee: 'Сотрудник отделения',
-  branch_manager: 'Руководитель отделения',
+  branch_manager: 'Ответственный за объект',
   regional_manager: 'Региональный менеджер',
   operations: 'Служба эксплуатации',
   admin: 'Администратор',

@@ -83,7 +83,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			return nil, metering.ErrInvalid
 		}
 		p.ConversationID = r.PathValue("chat")
-		if !slices.Contains([]string{"Реестр", "Учёт", "Эксплуатация", "Аналитика", "Администрирование", ""}, p.Context.Section) {
+		if !slices.Contains([]string{"Сеть", "Реестр", "Учёт", "Эксплуатация", "Аналитика", "Администрирование", ""}, p.Context.Section) {
 			return nil, metering.ErrInvalid
 		}
 		k.BranchID = p.Context.BranchID

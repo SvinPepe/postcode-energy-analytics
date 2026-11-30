@@ -77,7 +77,7 @@ if (afterAdmin) {
   assert.equal(employee.rows[0].priority_rub, '483.84')
 
   const admin = await overview('admin')
-  assert.equal(admin.rows.length, 41)
+  assert.equal(admin.rows.length, 281)
   assert.deepEqual(admin.weather.map((item) => item.region_id).sort(), [
     '23',
     '24',
