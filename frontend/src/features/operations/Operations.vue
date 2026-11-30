@@ -259,6 +259,12 @@ async function create() {
       due_date: "",
       contractor_id: "",
     };
+    forms.value[work.work_id] = {
+      assignee: work.assignee || "",
+      due_date: work.due_date || "",
+      result: work.result || "",
+      contractor_id: work.contractor_id || "",
+    };
     selected.value = work;
     feedback.value = "Работа создана";
   });
