@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"postcode.energy/backend/internal/analytics"
@@ -152,7 +153,7 @@ func (s Service) Assign(ctx context.Context, branch, id, assignee, date string) 
 	if _, err := uuid.Parse(id); err != nil {
 		return Work{}, metering.ErrInvalid
 	}
-	if _, err := time.Parse(time.DateOnly, date); err != nil || strings.TrimSpace(assignee) == "" {
+	if _, err := time.Parse(time.DateOnly, date); err != nil || strings.TrimSpace(assignee) == "" || utf8.RuneCountInString(assignee) > 200 {
 		return Work{}, metering.ErrInvalid
 	}
 	return scan(s.DB.QueryRowContext(ctx, "UPDATE work_orders SET assignee=$3,due_date=$4,status='assigned' WHERE branch_id=$1 AND work_id=$2::uuid AND status IN ('requested','assigned') RETURNING "+columns, branch, id, strings.TrimSpace(assignee), date))

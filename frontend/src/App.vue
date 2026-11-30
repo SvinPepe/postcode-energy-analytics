@@ -48,6 +48,7 @@ const login = ref('manager'),
   error = ref(''),
   busy = ref(false)
 
+const operationsRequest = ref(null)
 const subtitle = computed(() => {
   if (section.value === adminSection) return ''
   if (!branches.value.length) return 'Нет доступных отделений'
@@ -105,10 +106,12 @@ function openRegistryCard(id) {
 function openSection(name, branchId) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
+  if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
   section.value = name
 }
 function openBranchWorks(id) {
   selected.value = id
+  operationsRequest.value = {branch_id:id}
   section.value = worksSection
 }
 watch(section, (next, prev) => {
@@ -280,6 +283,8 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :navigation-request="operationsRequest"
+        @navigation-used="operationsRequest = null"
         :scope-id="account.user_id"
         :catalog="catalog"
         :initial-branch="registryBranch"

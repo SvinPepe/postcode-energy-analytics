@@ -7,6 +7,7 @@ import (
 	"postcode.energy/backend/internal/metering"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Planner extends the existing assignment contract without breaking other modules.
@@ -67,7 +68,7 @@ func validTransition(from, to string) bool {
 func (s Service) Plan(ctx context.Context, branch string, p PlanInput) (Work, error) {
 	p.Title = strings.TrimSpace(p.Title)
 	p.Assignee = strings.TrimSpace(p.Assignee)
-	if len(p.Title) == 0 || len(p.Title) > 500 || len(p.Assignee) > 200 {
+	if len(p.Title) == 0 || utf8.RuneCountInString(p.Title) > 500 || utf8.RuneCountInString(p.Assignee) > 200 {
 		return Work{}, metering.ErrInvalid
 	}
 	if _, err := time.Parse(time.DateOnly, p.DueDate); err != nil {
@@ -93,7 +94,7 @@ func (s Service) Transition(ctx context.Context, branch, id string, p Transition
 		return Work{}, metering.ErrInvalid
 	}
 	p.Result = strings.TrimSpace(p.Result)
-	if !validTransition(p.From, p.Status) || len(p.Result) > 4000 || ((p.Status == "completed" || p.Status == "cancelled") && p.Result == "") {
+	if !validTransition(p.From, p.Status) || utf8.RuneCountInString(p.Result) > 4000 || ((p.Status == "completed" || p.Status == "cancelled") && p.Result == "") {
 		return Work{}, metering.ErrInvalid
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
