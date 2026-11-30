@@ -4,7 +4,7 @@ import Button from 'primevue/button'
 import { api, apiBlob, branchPath, number } from '../../api'
 
 const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink'])
-defineEmits(['open', 'openWorks'])
+const emit = defineEmits(['open', 'openWorks', 'context'])
 
 const region = ref(''),
   type = ref(''),
@@ -22,6 +22,7 @@ const region = ref(''),
 const weekdays = [
   'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье',
 ]
+watch(branchID, value => emit('context', {branch_id:value}), {immediate:true})
 const regionLabel = (b) => b.region_name || `Регион ${b.region_id}`
 const hasBranchChoice = computed(() => props.branches.length > 1)
 const regions = computed(() => {

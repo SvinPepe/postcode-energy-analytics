@@ -1,559 +1,159 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { api, authHeaders, branchPath } from '../../api'
+import { api, authHeaders } from '../../api'
 import AssistantSources from './AssistantSources.vue'
-const props = defineProps(['branches', 'branch', 'catalog', 'role', 'scopeId'])
+import { renderAnswer } from './assistantMarkdown.js'
+const props = defineProps(['branches', 'branch', 'catalog', 'role', 'scopeId', 'pageContext'])
 const emit = defineEmits(['open', 'work', 'visibility'])
-const visible = ref(false),
-  settings = ref(false),
-  branch = ref(props.branch),
-  resource = ref('water'),
-  period = ref('2026-10'),
-  model = ref('local')
-const models = ref([]),
-  conversation = ref(''),
-  messages = ref([]),
-  question = ref(''),
-  busy = ref(false),
-  error = ref(''),
-  progress = ref(''),
-  log = ref(null)
-let controller,
-  restoring = true
-const threads = {}
-const permission = computed(() =>
-  JSON.stringify([props.role, props.branches.map((b) => b.branch_id).sort()]),
-)
-const storageKey = computed(() => 'energy.assistant.' + props.scopeId)
-const contextKey = () =>
-  JSON.stringify([branch.value, resource.value, period.value, model.value])
-const activeName = computed(
-  () =>
-    props.branches.find((b) => b.branch_id === branch.value)?.name ||
-    'Выберите отделение',
-)
-const remote = computed(
-  () => models.value.find((m) => m.id === model.value)?.remote,
-)
+const visible = ref(false), historyOpen = ref(false), models = ref([]), model = ref('local')
+const chats = ref([]), chatID = ref(''), chatTitle = ref('Новый чат'), messages = ref([])
+const question = ref(''), busy = ref(false), loading = ref(false), error = ref(''), progress = ref(''), log = ref(null)
+const follow = ref(true), rename = ref(false), titleDraft = ref(''), deleting = ref(false)
+let controller, restored = false
+const storageKey = 'energy.assistant.' + props.scopeId
+const permission = computed(() => JSON.stringify([props.role, props.branches.map(b => b.branch_id).sort()]))
+const context = computed(() => ({section:props.pageContext?.section || '', branch_id:props.pageContext?.branch_id || '', resource_id:props.pageContext?.resource_id || '', period:props.pageContext?.period || ''}))
+const contextLabel = computed(() => {
+  const c=context.value
+  const b=props.branches.find(b=>b.branch_id===c.branch_id)?.name || 'Все доступные отделения'
+  const r=props.catalog?.resources?.find(r=>r.resource_id===c.resource_id)?.name || 'Все ресурсы'
+  return [c.section,b,r,c.period].filter(Boolean).join(', ')
+})
+const remote = computed(()=>models.value.find(m=>m.id===model.value)?.remote)
 function persist() {
-  delete threads[contextKey()]
-  threads[contextKey()] = {
-    conversation: conversation.value,
-    messages: messages.value.filter((m) => !m.pending).slice(-60),
-  }
-  const entries = Object.entries(threads).slice(-16)
-  try {
-    sessionStorage.setItem(
-      storageKey.value,
-      JSON.stringify({
-        permission: permission.value,
-        visible: visible.value,
-        context: [branch.value, resource.value, period.value, model.value],
-        threads: Object.fromEntries(entries),
-      }),
-    )
-  } catch {
-    /* The server still retains bounded history if browser storage is full. */
-  }
+  if (!restored || !sessionStorage.getItem('energy.token')) return
+  try {sessionStorage.setItem(storageKey,JSON.stringify({permission:permission.value,visible:visible.value,chat:chatID.value,model:model.value}))} catch { /* Server owns chat history. */ }
 }
-function restoreThread() {
-  const saved = threads[contextKey()]
-  conversation.value = saved?.conversation || ''
-  messages.value = saved?.messages || []
-  error.value = ''
-}
-watch([branch, resource, period, model], (_value, old) => {
-  if (restoring) return
-  if (old)
-    threads[JSON.stringify(old)] = {
-      conversation: conversation.value,
-      messages: messages.value.filter((m) => !m.pending).slice(-60),
-    }
-  restoreThread()
-  persist()
-})
-watch(visible, (value) => {
-  emit('visibility', value)
-  if (!restoring) persist()
-})
-watch(permission, () => {
-  controller?.abort()
-  conversation.value = ''
-  messages.value = []
-  for (const k of Object.keys(threads)) delete threads[k]
-  persist()
-})
-watch(
-  () => props.branch,
-  (value) => {
-    if (!branch.value) branch.value = value
-  },
-)
-onMounted(async () => {
-  try {
-    models.value = await api('/assistant/models')
-    model.value = models.value.find((m) => m.default)?.id || 'local'
-    const saved = JSON.parse(sessionStorage.getItem(storageKey.value) || 'null')
-    if (saved?.permission === permission.value) {
-      Object.assign(threads, saved.threads || {})
-      const c = saved.context
-      if (
-        c &&
-        props.branches.some((b) => b.branch_id === c[0]) &&
-        models.value.some((m) => m.id === c[3])
-      ) {
-        ;[branch.value, resource.value, period.value, model.value] = c
-        restoreThread()
-      }
-      visible.value = !!saved.visible
-    }
-  } catch (e) {
-    error.value = e.message
-  }
-  await nextTick()
-  restoring = false
-  emit('visibility', visible.value)
-})
-onUnmounted(() => {
-  if (sessionStorage.getItem('energy.token')) persist()
-  controller?.abort()
-  emit('visibility', false)
-  window.removeEventListener('energy:assistant-settings-changed', refreshModels)
-})
+watch(visible,v=>{emit('visibility',v);persist();if(v)scroll()})
+watch(model,persist)
+watch(permission,async()=>{controller?.abort();chatID.value='';messages.value=[];chats.value=[];persist();try{await refreshChats()}catch(e){error.value=e.message}})
 async function refreshModels() {
+  models.value=await api('/assistant/models')
+  if(!models.value.some(m=>m.id===model.value))model.value=models.value.find(m=>m.default)?.id || 'local'
+}
+async function settingsChanged(){try{await refreshModels()}catch(e){error.value=e.message}}
+async function refreshChats(){chats.value=await api('/assistant/chats')}
+async function selectChat(id) {
+  if(busy.value||loading.value)return
+  loading.value=true;error.value=''
   try {
-    models.value = await api('/assistant/models')
-    if (!models.value.some((m) => m.id === model.value))
-      model.value = models.value.find((m) => m.default)?.id || 'local'
-  } catch (e) {
-    error.value = e.message
-  }
+    const chat=await api('/assistant/chats/'+encodeURIComponent(id))
+    chatID.value=chat.id;chatTitle.value=chat.title
+    messages.value=(chat.turns||[]).flatMap(t=>[{question:t.question},{reply:t.reply}])
+    historyOpen.value=false;rename.value=false;deleting.value=false;follow.value=true
+    persist();scroll()
+  }catch(e){error.value=e.message}finally{loading.value=false}
 }
-onMounted(() =>
-  window.addEventListener('energy:assistant-settings-changed', refreshModels),
-)
-async function clear() {
-  if (busy.value) return
-  if (conversation.value) {
-    try {
-      await api(
-        '/assistant/conversations/' + encodeURIComponent(conversation.value),
-        { method: 'DELETE' },
-      )
-    } catch (e) {
-      error.value = e.message
-      return
-    }
-  }
-  conversation.value = ''
-  messages.value = []
-  error.value = ''
-  persist()
+function newChat(){if(busy.value)return;chatID.value='';chatTitle.value='Новый чат';messages.value=[];error.value='';historyOpen.value=false;rename.value=false;deleting.value=false;persist()}
+async function renameChat(){
+  try{const chat=await api('/assistant/chats/'+encodeURIComponent(chatID.value),{method:'PATCH',body:{title:titleDraft.value.trim()}});chatTitle.value=chat.title;rename.value=false;await refreshChats()}catch(e){error.value=e.message}
 }
-async function scroll() {
-  await nextTick()
-  if (log.value) log.value.scrollTop = log.value.scrollHeight
+async function deleteChat(){
+  try{await api('/assistant/chats/'+encodeURIComponent(chatID.value),{method:'DELETE'});newChat();await refreshChats()}catch(e){error.value=e.message}
 }
-async function ask() {
-  const text = question.value.trim()
-  if (!text || busy.value || !branch.value || !period.value) return
-  busy.value = true
-  error.value = ''
-  progress.value = 'Подключаюсь…'
-  question.value = ''
-  controller = new AbortController()
-  messages.value.push({ question: text })
-  const answer = {
-    pending: true,
-    reply: { answer: '', sources: [], notice: '' },
-  }
-  messages.value.push(answer)
-  const target = messages.value[messages.value.length - 1]
-  let completed = false
-  const receive = (event) => {
-    if (event.type === 'status') progress.value = event.text
-    if (event.type === 'answer_start') target.reply.answer = ''
-    if (event.type === 'delta') {
-      target.reply.answer += event.text
-      scroll()
+function trackScroll(){const el=log.value;if(el)follow.value=el.scrollHeight-el.scrollTop-el.clientHeight<64}
+async function scroll(force=false){if(force)follow.value=true;await nextTick();if(follow.value&&log.value)log.value.scrollTop=log.value.scrollHeight}
+onMounted(async()=>{
+  try{
+    await refreshModels()
+    model.value=models.value.find(m=>m.default)?.id || 'local'
+    const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null')
+    if(saved?.permission===permission.value){visible.value=!!saved.visible;if(models.value.some(m=>m.id===saved.model))model.value=saved.model}
+    await refreshChats()
+    if(saved?.permission===permission.value&&chats.value.some(c=>c.id===saved.chat))await selectChat(saved.chat)
+  }catch(e){error.value=e.message}
+  restored=true;emit('visibility',visible.value);persist()
+  window.addEventListener('energy:assistant-settings-changed',settingsChanged)
+})
+onUnmounted(()=>{persist();controller?.abort();emit('visibility',false);window.removeEventListener('energy:assistant-settings-changed',settingsChanged)})
+async function ask(){
+  const text=question.value.trim()
+  if(!text||busy.value||loading.value)return
+  // Snapshot the page: navigation during generation does not alter the request.
+  const page={...context.value}
+  busy.value=true;error.value='';progress.value='Подключаюсь…';controller=new AbortController()
+  let target,completed=false
+  try{
+    if(!chatID.value){const chat=await api('/assistant/chats',{method:'POST'});chatID.value=chat.id;chatTitle.value=chat.title;persist()}
+    question.value=''
+    messages.value.push({question:text},{pending:true,reply:{answer:'',sources:[],notice:''}})
+    target=messages.value[messages.value.length-1];scroll(true)
+    const receive=event=>{
+      if(event.type==='status')progress.value=event.text
+      if(event.type==='answer_start')target.reply.answer=''
+      if(event.type==='delta'){target.reply.answer+=event.text;scroll()}
+      if(event.type==='source')target.reply.sources.push(event.data)
+      if(event.type==='error')throw new Error(event.text)
+      if(event.type==='done'){target.reply=event.data;target.pending=false;completed=true;scroll()}
     }
-    if (event.type === 'source') target.reply.sources.push(event.data)
-    if (event.type === 'error') throw new Error(event.text)
-    if (event.type === 'done') {
-      target.reply = event.data
-      target.pending = false
-      conversation.value = event.data.conversation_id || ''
-      completed = true
-      persist()
-      scroll()
-    }
-  }
-  try {
-    const path =
-      branchPath(branch.value) +
-      '/assistant?stream=1&resource_id=' +
-      encodeURIComponent(resource.value) +
-      '&period=' +
-      encodeURIComponent(period.value)
-    const res = await fetch('/api/v1' + path, {
-      method: 'POST',
-      headers: {
-        ...authHeaders(),
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      },
-      body: JSON.stringify({
-        question: text,
-        model: model.value,
-        conversation_id: conversation.value,
-      }),
-      signal: controller.signal,
+    const res=await fetch('/api/v1/assistant/chats/'+encodeURIComponent(chatID.value)+'/messages?stream=1',{
+      method:'POST',headers:{...authHeaders(),'Content-Type':'application/json',Accept:'text/event-stream'},
+      body:JSON.stringify({question:text,model:model.value,context:page}),signal:controller.signal,
     })
-    if (!res.ok) {
-      const data = await res.json().catch(() => null)
-      if (res.status === 401) window.dispatchEvent(new Event('session-expired'))
-      throw new Error(data?.message || 'Ошибка запроса (' + res.status + ')')
+    if(!res.ok){const data=await res.json().catch(()=>null);if(res.status===401)window.dispatchEvent(new Event('session-expired'));throw new Error(data?.message||'Ошибка запроса ('+res.status+')')}
+    const reader=res.body.getReader(),decoder=new TextDecoder();let buffer=''
+    for(;;){const{value,done}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done}).replace(/\r\n/g,'\n');let end
+      while((end=buffer.indexOf('\n\n'))>=0){const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);for(const line of frame.split('\n'))if(line.startsWith('data: '))receive(JSON.parse(line.slice(6)))}
+      if(done)break
     }
-    const reader = res.body.getReader(),
-      decoder = new TextDecoder()
-    let buffer = ''
-    for (;;) {
-      const { value, done } = await reader.read()
-      buffer += decoder
-        .decode(value || new Uint8Array(), { stream: !done })
-        .replace(/\r\n/g, '\n')
-      let end
-      while ((end = buffer.indexOf('\n\n')) >= 0) {
-        const frame = buffer.slice(0, end)
-        buffer = buffer.slice(end + 2)
-        for (const line of frame.split('\n'))
-          if (line.startsWith('data: ')) receive(JSON.parse(line.slice(6)))
-      }
-      if (done) break
-    }
-    if (!completed) throw new Error('Соединение прервано. Повторите вопрос.')
-  } catch (e) {
-    error.value =
-      e.name === 'AbortError'
-        ? 'Ответ остановлен. Повторите вопрос, чтобы продолжить.'
-        : e.message
-    if (!completed) {
-      target.pending = false
-      target.interrupted = true
-      target.reply.notice =
-        'Незавершённый ответ. Данные не изменены; подготовленные предложения можно проверить в журнале действий.'
-    }
-  } finally {
-    busy.value = false
-    progress.value = ''
-    persist()
-    scroll()
-  }
+    if(!completed)throw new Error('Соединение прервано. Повторите вопрос.')
+    await refreshChats();chatTitle.value=chats.value.find(c=>c.id===chatID.value)?.title || chatTitle.value
+  }catch(e){
+    error.value=e.name==='AbortError'?'Ответ остановлен. Можно повторить вопрос.':e.message
+    if(target&&!completed){target.pending=false;target.reply.notice='Незавершённый ответ. Предложения действий проверяйте в журнале перед подтверждением.'}
+  }finally{busy.value=false;progress.value='';persist();scroll()}
 }
-function open(section) {
-  emit('open', section, branch.value)
-}
+function open(section,branch){emit('open',section,branch||context.value.branch_id||props.branch)}
 </script>
 <template>
-  <button
-    v-if="!visible"
-    type="button"
-    class="quiet-button assistant-launch"
-    @click="visible = true"
-  >
-    Помощник<span v-if="busy">: отвечает…</span>
-  </button>
-  <aside
-    v-show="visible"
-    class="assistant-panel"
-    :class="{ 'context-open': settings }"
-    aria-label="Помощник"
-    :aria-busy="busy"
-  >
+  <button v-if="!visible" type="button" class="quiet-button assistant-launch" @click="visible=true">Помощник<span v-if="busy">: отвечает…</span></button>
+  <aside v-show="visible" class="assistant-panel" aria-label="Помощник" :aria-busy="busy">
     <header class="assistant-head">
-      <div>
-        <h2>Помощник</h2>
-        <small>{{ activeName }}</small>
-      </div>
-      <button
-        type="button"
-        class="quiet-button"
-        @click="visible = false"
-        aria-label="Свернуть помощника"
-      >
-        Свернуть
-      </button>
+      <button type="button" class="quiet-button" @click="historyOpen=!historyOpen" :aria-expanded="historyOpen" aria-label="Список чатов">Чаты</button>
+      <h2>{{ chatTitle }}</h2>
+      <button type="button" class="quiet-button" @click="visible=false" aria-label="Свернуть помощника">Свернуть</button>
     </header>
-    <div class="assistant-toolbar">
-      <button
-        class="quiet-button"
-        type="button"
-        @click="settings = !settings"
-        :aria-expanded="settings"
-      >
-        Контекст и модель</button
-      ><button
-        class="quiet-button"
-        type="button"
-        :disabled="busy"
-        @click="clear"
-      >
-        Новый диалог</button
-      ><button class="quiet-button" type="button" @click="open('Эксплуатация')">
-        Работы
-      </button>
-    </div>
-    <div v-if="settings" class="assistant-context">
-      <button type="button" class="quiet-button" @click="settings = false">
-        Готово, вернуться к переписке
-      </button>
-      <label
-        >Отделение<select v-model="branch" :disabled="busy">
-          <option v-for="b in branches" :key="b.branch_id" :value="b.branch_id">
-            {{ b.name }}
-          </option>
-        </select></label
-      >
-      <button
-        v-if="branch !== props.branch"
-        type="button"
-        class="quiet-button"
-        :disabled="busy"
-        @click="branch = props.branch"
-      >
-        Использовать открытое отделение
-      </button>
-      <label
-        >Ресурс<select v-model="resource" :disabled="busy">
-          <option
-            v-for="r in catalog?.resources"
-            :key="r.resource_id"
-            :value="r.resource_id"
-          >
-            {{ r.name }}
-          </option>
-        </select></label
-      >
-      <label
-        >Месяц<input v-model="period" type="month" :disabled="busy"
-      /></label>
-      <label
-        >Модель<select v-model="model" :disabled="busy">
-          <option v-for="m in models" :key="m.id" :value="m.id">
-            {{ m.name }}
-          </option>
-        </select></label
-      >
-      <p>
-        {{
-          remote
-            ? 'Вопрос и необходимые данные отправляются настроенному провайдеру. Не вводите секреты.'
-            : 'Режим данных без LLM: показывает факты сервиса, но не выполняет свободные запросы.'
-        }}
-      </p>
-      <p>
-        Для каждого контекста сохраняется отдельный диалог. Переходы по сайту не
-        очищают переписку. Срок хранения задаёт администратор.
-      </p>
-    </div>
-    <div ref="log" class="assistant-log" role="log" aria-label="Переписка">
-      <div v-if="!messages.length" class="assistant-empty">
-        <h3>С чего начать</h3>
-        <p>
-          Попросите проверить доступные отделения, объяснить рост расхода или
-          подготовить плановую работу со сроком. Предложенные изменения вы
-          проверите перед применением.
-        </p>
-      </div>
-      <article
-        v-for="(m, i) in messages"
-        :key="i"
-        :class="[
-          'assistant-message',
-          m.question ? 'user-message' : 'answer-message',
-        ]"
-      >
-        <template v-if="m.question"
-          ><strong>Вы</strong>
-          <p>{{ m.question }}</p></template
-        >
-        <template v-else
-          ><strong>Помощник</strong>
-          <p class="assistant-answer">
-            {{ m.reply.answer || (m.pending ? progress : 'Ответ не получен') }}
-          </p>
-          <small v-if="m.pending"
-            >Черновик ответа, проверка ещё не завершена.</small
-          >
-          <p v-if="m.reply.notice" class="assistant-notice">
-            {{ m.reply.notice }}
-          </p>
-          <AssistantSources
-            :sources="m.reply.sources"
-            :branches="branches"
-            :branch="branch"
-            :catalog="catalog"
-            :pending="m.pending"
-            @work="emit('work', $event)"
-            @open="open"
-        /></template>
-      </article>
-    </div>
-    <form class="assistant-compose" @submit.prevent="ask">
+    <section v-if="historyOpen" class="assistant-history" aria-label="Ваши чаты">
+      <div class="history-heading"><h3>Ваши чаты</h3><button type="button" :disabled="busy||loading" @click="newChat">Новый чат</button></div>
+      <p v-if="!chats.length" class="muted">Здесь появятся ваши диалоги. Срок хранения задаёт администратор.</p>
+      <button v-for="chat in chats" :key="chat.id" type="button" class="chat-row quiet-button" :class="{'chat-active':chat.id===chatID}" :disabled="busy||loading" :aria-current="chat.id===chatID?'true':undefined" @click="selectChat(chat.id)">{{ chat.title }}<small>{{ new Date(chat.updated_at).toLocaleDateString('ru-RU') }}</small></button>
+      <template v-if="chatID">
+        <div class="chat-management"><button type="button" class="quiet-button" :disabled="busy||loading" @click="rename=!rename;titleDraft=chatTitle;deleting=false">Переименовать</button><button type="button" class="quiet-button" :disabled="busy||loading" @click="deleting=!deleting;rename=false">Удалить чат</button></div>
+        <form v-if="rename" @submit.prevent="renameChat"><label>Название<input v-model="titleDraft" maxlength="80" required /></label><button type="submit" :disabled="!titleDraft.trim()">Сохранить</button></form>
+        <div v-if="deleting" class="notice"><p>Удалить этот чат и его переписку?</p><button type="button" @click="deleteChat">Удалить</button> <button type="button" class="quiet-button" @click="deleting=false">Отмена</button></div>
+      </template>
       <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
-      <p v-if="busy" role="status">{{ progress }}</p>
-      <label
-        >Ваш вопрос<textarea
-          v-model="question"
-          rows="3"
-          maxlength="1200"
-          placeholder="Например: проверь расход воды и предложи дальнейшие действия"
-          :disabled="busy"
-          @keydown.ctrl.enter.prevent="ask"
-        />
-      </label>
-      <div>
-        <button type="submit" :disabled="busy || !question.trim() || !branch">
-          Отправить</button
-        ><button
-          v-if="busy"
-          type="button"
-          class="quiet-button"
-          @click="controller?.abort()"
-        >
-          Остановить</button
-        ><small v-else>Ctrl + Enter</small>
+    </section>
+    <template v-else>
+      <p class="page-context" :title="contextLabel">На странице: {{ contextLabel }}</p>
+      <div ref="log" class="assistant-log" role="log" aria-label="Переписка" aria-live="off" @scroll.passive="trackScroll">
+        <div v-if="!messages.length" class="assistant-empty"><h3>Чем помочь?</h3><p>Можно проверить расходы, разобраться в отклонениях или подготовить работу. Помощник видит контекст открытой страницы. Вопрос можно задать и о других доступных отделениях или ресурсах.</p><p>Изменения вы проверите перед применением.</p></div>
+        <article v-for="(m,i) in messages" :key="chatID+':'+i" :class="['assistant-message',m.question?'user-message':'answer-message']">
+          <template v-if="m.question"><strong>Вы</strong><p>{{ m.question }}</p></template>
+          <template v-else><strong>Помощник</strong>
+            <div class="assistant-answer" v-html="renderAnswer(m.reply.answer || (m.pending?progress:'Ответ не получен'),branches)" />
+            <small v-if="m.pending">Ответ формируется, проверка ещё не завершена.</small>
+            <p v-if="m.reply.notice" class="assistant-notice">{{ m.reply.notice }}</p>
+            <AssistantSources :sources="m.reply.sources||[]" :branches="branches" :branch="context.branch_id||props.branch" :catalog="catalog" :pending="m.pending" @work="emit('work',$event)" @open="open" />
+          </template>
+        </article>
       </div>
-    </form>
+      <button v-if="!follow" type="button" class="quiet-button assistant-jump" @click="scroll(true)">К новым сообщениям ↓</button>
+      <form class="assistant-compose" @submit.prevent="ask">
+        <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p><p v-if="busy" role="status">{{ progress }}</p>
+        <label class="question-label">Ваш вопрос<textarea v-model="question" rows="2" maxlength="1200" placeholder="Спросите или поручите задачу" :disabled="busy||loading" @keydown.ctrl.enter.prevent="ask" /></label>
+        <div class="compose-actions"><label class="model-choice"><span class="sr-only">Модель</span><select v-model="model" :disabled="busy||loading" aria-label="Модель помощника"><option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option></select></label><button v-if="busy" type="button" class="quiet-button" @click="controller?.abort()">Остановить</button><button v-else type="submit" :disabled="loading||!question.trim()">Отправить</button></div>
+        <small class="model-notice">{{ remote?'Вопрос и нужные данные передаются провайдеру. Не вводите секреты.':'Режим данных без языковой модели. Для диалога нужна подключённая модель.' }}</small>
+      </form>
+    </template>
   </aside>
 </template>
 <style scoped>
-.assistant-launch {
-  margin-bottom: 16px;
-}
-.assistant-panel {
-  position: fixed;
-  right: 0;
-  top: 76px;
-  bottom: 0;
-  width: 410px;
-  max-width: 100vw;
-  z-index: 40;
-  background: var(--surface, #fff);
-  border-left: 1px solid var(--line, #dce2eb);
-  display: flex;
-  flex-direction: column;
-  box-shadow: -4px 0 16px #102b5610;
-}
-.assistant-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 16px;
-  border-bottom: 1px solid var(--line, #dce2eb);
-  gap: 12px;
-}
-.assistant-head h2 {
-  margin: 0 0 4px;
-}
-.assistant-head small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.assistant-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: 1px solid var(--line, #dce2eb);
-}
-.assistant-context {
-  padding: 12px 16px;
-  overflow-y: auto;
-  max-height: 45vh;
-  flex-shrink: 0;
-  background: var(--blue-soft, #f0f5ff);
-}
-.assistant-context label {
-  display: block;
-  margin-bottom: 8px;
-}
-.assistant-context select,
-.assistant-context input {
-  width: 100%;
-  min-width: 0;
-}
-.assistant-context p,
-.assistant-notice {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted, #536276);
-}
-.assistant-log {
-  flex: 1;
-  overflow: auto;
-  min-height: 80px;
-  padding: 16px;
-  overscroll-behavior: contain;
-}
-.assistant-message {
-  overflow-wrap: anywhere;
-  margin-bottom: 20px;
-}
-.assistant-message p {
-  margin: 8px 0;
-}
-.user-message {
-  background: var(--blue-soft, #f0f5ff);
-  padding: 12px;
-  border-radius: 6px;
-}
-.assistant-answer {
-  white-space: pre-wrap;
-  line-height: 1.6;
-}
-.assistant-empty p {
-  line-height: 1.6;
-}
-.assistant-compose {
-  padding: 12px 16px;
-  border-top: 1px solid var(--line, #dce2eb);
-  background: #fff;
-}
-.assistant-compose textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 60px;
-  max-height: 160px;
-}
-.assistant-compose > div {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.assistant-compose small {
-  color: var(--muted, #536276);
-}
-@media (max-width: 760px) {
-  .assistant-panel.context-open .assistant-log,
-  .assistant-panel.context-open .assistant-compose {
-    display: none;
-  }
-  .assistant-panel.context-open .assistant-context {
-    flex: 1;
-    max-height: none;
-  }
-  .assistant-panel {
-    top: 0;
-    width: 100%;
-    z-index: 60;
-  }
-  .assistant-head {
-    padding: 12px 16px;
-  }
-  .assistant-compose {
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
-  }
-}
+.assistant-launch{margin-bottom:16px}.assistant-panel{position:fixed;right:0;top:76px;bottom:0;width:410px;max-width:100vw;z-index:40;background:var(--surface,#fff);border-left:1px solid var(--stroke,#dce2eb);display:flex;flex-direction:column;box-shadow:-4px 0 16px #102b5610}
+.assistant-head{display:flex;align-items:center;gap:8px;padding:12px;border-bottom:1px solid var(--stroke,#dce2eb);min-height:64px}.assistant-head h2{flex:1;min-width:0;margin:0;font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.assistant-panel button{min-height:40px}.assistant-head button{padding:8px}
+.page-context{margin:0;padding:8px 16px;font-size:12px;color:var(--muted,#536276);line-height:1.5;border-bottom:1px solid var(--stroke,#dce2eb);max-height:76px;overflow:auto;flex-shrink:0}
+.assistant-history{flex:1;min-height:0;overflow:auto;padding:16px}.history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}.history-heading h3{margin:0;font-size:16px;font-weight:500}.chat-row{display:flex;width:100%;text-align:left;align-items:center;justify-content:space-between;gap:12px;margin:4px 0;overflow-wrap:anywhere;padding:12px}.chat-row small{white-space:nowrap;font-size:11px;color:var(--muted)}.chat-active{background:var(--blue-soft,#eef4ff);color:var(--blue,#0055b8)}.chat-management{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-top:12px;border-top:1px solid var(--stroke)}.assistant-history input{width:100%;margin:8px 0}.muted{color:var(--muted);line-height:1.6}
+.assistant-log{flex:1;overflow:auto;min-height:80px;padding:16px;overscroll-behavior:contain;overflow-anchor:none}.assistant-message{overflow-wrap:anywhere;margin-bottom:24px}.assistant-message>strong{font-size:12px;font-weight:500;color:var(--muted)}.assistant-message p{margin:8px 0}.user-message{background:var(--blue-soft,#f0f5ff);padding:12px;border-radius:8px}.user-message p{white-space:pre-wrap}.assistant-answer{line-height:1.65;font-size:14px}.assistant-answer :deep(p){margin:8px 0}.assistant-answer :deep(h1),.assistant-answer :deep(h2),.assistant-answer :deep(h3){font-size:16px;font-weight:500;line-height:1.4;margin:20px 0 8px}.assistant-answer :deep(ul),.assistant-answer :deep(ol){padding-left:22px}.assistant-answer :deep(li){margin:6px 0}.assistant-answer :deep(pre){overflow:auto;padding:12px;background:#f4f6f9;border-radius:4px}.assistant-answer :deep(code){white-space:pre-wrap;overflow-wrap:anywhere}.assistant-answer :deep(table){display:block;overflow:auto;border-collapse:collapse;max-width:100%;font-size:12px}.assistant-answer :deep(th),.assistant-answer :deep(td){padding:8px;border:1px solid var(--stroke,#dce2eb);vertical-align:top;text-align:left}.assistant-answer :deep(blockquote){margin:12px 0;padding-left:12px;border-left:2px solid var(--stroke);color:var(--muted)}.assistant-empty p{line-height:1.65}.assistant-empty h3{font-weight:500}.assistant-notice,.model-notice{font-size:11px;line-height:1.5;color:var(--muted,#536276)}.assistant-jump{align-self:center;margin:4px 8px 8px;flex-shrink:0;border:1px solid var(--stroke);background:#fff}
+.assistant-compose{padding:12px 16px;border-top:1px solid var(--stroke,#dce2eb);background:#fff;flex-shrink:0}.question-label{display:block;font-size:12px}.assistant-compose textarea{width:100%;resize:vertical;min-height:64px;max-height:140px;margin-top:4px}.compose-actions{display:flex;gap:8px;align-items:center;margin:8px 0}.model-choice{flex:1;min-width:0}.model-choice select{width:100%;min-width:0;font-size:12px;min-height:40px}.model-notice{display:block}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:760px){.assistant-panel{top:0;width:100%;z-index:60;height:100dvh;bottom:auto}.assistant-head{padding:8px 12px}.assistant-compose{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 </style>

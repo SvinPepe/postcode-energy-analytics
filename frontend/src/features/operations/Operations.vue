@@ -12,7 +12,7 @@ const props = defineProps([
   "scopeId",
   "navigationRequest",
 ]);
-const emit = defineEmits(["draft-used", "navigation-used"]);
+const emit = defineEmits(["draft-used", "navigation-used", "context"]);
 const works = ref([]),
   reminders = ref([]),
   contractors = ref([]),
@@ -38,6 +38,7 @@ const plan = ref({
   due_date: "",
   contractor_id: "",
 });
+watch([scope, selected], () => emit("context", {branch_id:selected.value?.branch_id || scope.value || ""}), {immediate:true});
 const names = {
   requested: "Ожидает назначения",
   assigned: "Назначена",
