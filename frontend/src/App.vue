@@ -289,6 +289,7 @@ onUnmounted(() => {
         :branches="branches"
         :branch="selected"
         :draft="plannedDraft"
+        :scope-id="account.user_id"
         @draft-used="plannedDraft = null"
         :catalog="catalog"
         :initial-branch="registryBranch"
