@@ -20,6 +20,7 @@ import {
 } from '../../api'
 import SignalComparisonChart from '../../components/charts/SignalComparisonChart.vue'
 import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
+import { renderAnswer } from './assistantMarkdown.js'
 
 const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
 const emit = defineEmits(['works'])
@@ -307,10 +308,12 @@ async function request(card) {
           <template v-else-if="recommendation">
             <small v-if="recommendation.source === 'llm'">Ответ DeepSeek</small>
             <p v-else class="muted">Сейчас доступна рекомендация по правилам.</p>
-            <p
-              v-if="recommendation.source === 'llm' || recommendation.answer !== card.recommendation"
-              class="recommendation-answer"
-            >
+            <div
+              v-if="recommendation.source === 'llm'"
+              class="recommendation-answer recommendation-markdown"
+              v-html="renderAnswer(recommendation.answer)"
+            ></div>
+            <p v-else-if="recommendation.answer !== card.recommendation" class="recommendation-answer">
               {{ recommendation.answer }}
             </p>
           </template>
@@ -373,5 +376,30 @@ async function request(card) {
   background: var(--blue-soft);
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+.recommendation-markdown {
+  white-space: normal;
+  line-height: 1.6;
+}
+.recommendation-markdown :deep(> :first-child) {
+  margin-top: 0;
+}
+.recommendation-markdown :deep(> :last-child) {
+  margin-bottom: 0;
+}
+.recommendation-markdown :deep(h1),
+.recommendation-markdown :deep(h2),
+.recommendation-markdown :deep(h3) {
+  font-size: 1.05em;
+}
+.recommendation-markdown :deep(ul),
+.recommendation-markdown :deep(ol) {
+  padding-left: 1.5rem;
+}
+.recommendation-markdown :deep(pre),
+.recommendation-markdown :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 </style>
