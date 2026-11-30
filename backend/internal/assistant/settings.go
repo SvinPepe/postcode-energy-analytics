@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-var Roles = []string{"employee", "branch_manager", "regional_manager", "operations", "admin"}
+var Roles = []string{"employee", "branch_manager", "city_manager", "regional_manager", "federal_manager", "operations", "admin"}
 
 type Policy struct {
 	StrictNumbers    bool              `json:"strict_numbers"`

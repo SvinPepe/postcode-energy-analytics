@@ -302,19 +302,6 @@ code { overflow-wrap: anywhere; }
   box-shadow: var(--shadow-sm);
 }
 
-.intro-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 11px;
-  margin-bottom: 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .85);
-  border: 1px solid var(--stroke);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .intro h1 {
   position: relative;
   z-index: 1;

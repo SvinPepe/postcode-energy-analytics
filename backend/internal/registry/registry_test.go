@@ -28,7 +28,13 @@ func TestActorAllows(t *testing.T) {
 		{"employee photo own", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, PhotoWrite, "branch-b", true},
 		{"employee request forbidden", Actor{Role: "employee", BranchIDs: []string{"branch-b"}}, Request, "branch-b", false},
 		{"head photo own", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, PhotoWrite, "branch-a", true},
-		{"head record forbidden", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Record, "branch-a", false},
+		{"head record own", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Record, "branch-a", true},
+		{"head record foreign", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Record, "branch-b", false},
+		{"head perform own", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Perform, "branch-a", true},
+		{"head assign forbidden", Actor{Role: "branch_manager", BranchIDs: []string{"branch-a"}}, Assign, "branch-a", false},
+		{"city plans in city", Actor{Role: "city_manager", BranchIDs: []string{"branch-a"}}, PlanWork, "branch-a", true},
+		{"city request outside city forbidden", Actor{Role: "city_manager", BranchIDs: []string{"branch-a"}}, Request, "branch-b", false},
+		{"federal manager cannot request work", Actor{Role: "federal_manager", BranchIDs: []string{"branch-a"}}, Request, "branch-a", false},
 		{"manager request allowed", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}}, Request, "branch-b", true},
 		{"manager photo forbidden", Actor{Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}}, PhotoWrite, "branch-b", false},
 		{"operations assign allowed", Actor{Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}}, Assign, "branch-b", true},
@@ -64,8 +70,8 @@ func TestStoreActorAndBranches(t *testing.T) {
 
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs("user-1").
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "archive_scope", "branch_ids"}).
-			AddRow("user-1", "manager", "regional_manager", "manager", true, "77", false, `["branch-a","branch-b"]`))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "city_id", "branch_id", "archive_scope", "branch_ids"}).
+			AddRow("user-1", "manager", "regional_manager", "manager", true, "77", "", "", false, `["branch-a","branch-b"]`))
 
 	actor, err := s.Actor(ctx, "user-1")
 	if err != nil {
@@ -198,8 +204,8 @@ func TestArchiveActorWithAllGrantsRevoked(t *testing.T) {
 	const userID = "archive-manager"
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "archive_scope", "branch_ids"}).
-			AddRow(userID, "USR-REGIONAL_MANAGER-47", "regional_manager", "Менеджер", true, "47", true, `[]`))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "username", "role", "display_name", "active", "region_id", "city_id", "branch_id", "archive_scope", "branch_ids"}).
+			AddRow(userID, "USR-REGIONAL_MANAGER-47", "regional_manager", "Менеджер", true, "47", "", "", true, `[]`))
 
 	actor, err := (Store{DB: db}).Actor(context.Background(), userID)
 	if err != nil {

@@ -23,6 +23,7 @@ import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
 import { renderAnswer } from './assistantMarkdown.js'
 
 const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
+const canRequest = computed(() => ['regional_manager', 'city_manager'].includes(props.role))
 const emit = defineEmits(['works'])
 const toast = useToast()
 const period = ref(props.initialPeriod || '2026-10'),
@@ -267,7 +268,7 @@ async function request(card) {
 
       <div class="alert-actions">
         <Button
-          v-if="role === 'regional_manager' && card.queue === 'check_consumption'"
+          v-if="canRequest && card.queue === 'check_consumption'"
           label="Запросить проверку"
           :disabled="busy"
           @click="request(card)"
@@ -275,7 +276,7 @@ async function request(card) {
       </div>
 
       <section
-        v-if="role === 'regional_manager'"
+        v-if="canRequest"
         class="recommendation"
         aria-label="Рекомендация по карточке"
       >

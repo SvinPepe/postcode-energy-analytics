@@ -14,20 +14,26 @@ type AdminUser struct {
 	Actor
 	DisplayName    string `json:"display_name"`
 	Active         bool   `json:"active"`
-	RegionID       string `json:"region_id,omitempty"`
 	AccessEditable bool   `json:"access_editable"`
 }
+
+const actorTerritory = `CASE a.role
+ WHEN 'regional_manager' THEN b.region_id=a.region_id
+ WHEN 'operations' THEN b.region_id=a.region_id
+ WHEN 'city_manager' THEN b.region_id=a.region_id AND b.city_id=a.city_id
+ WHEN 'branch_manager' THEN b.branch_id=a.branch_id
+ ELSE true END`
 
 // Resolve default and explicit access in one snapshot. An empty explicit list
 // denies all branches, including when the account has a default branch.
 const accountQuery = `SELECT a.user_id::text, u.username, a.role, coalesce(x.display_name,u.username),
- u.active, coalesce(a.region_id,''), x.user_id IS NOT NULL,
+ u.active, coalesce(a.region_id,''), coalesce(a.city_id,''), coalesce(a.branch_id,''), x.user_id IS NOT NULL,
  to_json(ARRAY(
    SELECT b.branch_id FROM branches b
-   WHERE CASE WHEN x.user_id IS NOT NULL OR a.branch_access_overridden THEN
-     (a.role NOT IN ('regional_manager','operations') OR b.region_id=a.region_id)
-     AND EXISTS (SELECT FROM actor_branch_access access WHERE access.user_id=a.user_id AND access.branch_id=b.branch_id)
-   ELSE a.role='admin' OR b.branch_id=a.branch_id OR b.region_id=a.region_id END
+   WHERE ` + actorTerritory + ` AND CASE WHEN x.user_id IS NOT NULL OR a.branch_access_overridden THEN
+     EXISTS (SELECT FROM actor_branch_access access WHERE access.user_id=a.user_id AND access.branch_id=b.branch_id)
+   ELSE a.role IN ('admin','federal_manager','regional_manager','city_manager','operations','branch_manager')
+     OR b.branch_id=a.branch_id OR b.region_id=a.region_id END
    ORDER BY b.branch_id
  ))
  FROM actors a JOIN public.users u ON u.id=a.user_id
@@ -37,7 +43,7 @@ func scanAccount(row rowScanner) (AdminUser, error) {
 	var account AdminUser
 	var raw []byte
 	err := row.Scan(&account.UserID, &account.Login, &account.Role, &account.DisplayName, &account.Active,
-		&account.RegionID, &account.archiveScope, &raw)
+		&account.RegionID, &account.CityID, &account.BranchID, &account.archiveScope, &raw)
 	if err != nil {
 		return AdminUser{}, err
 	}
@@ -93,9 +99,8 @@ func (s Store) SetBranchAccess(ctx context.Context, user string, branches []stri
 	}
 	// Comparing the count also detects duplicate branch IDs.
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM branches
- WHERE branch_id=ANY($1) AND ($2 NOT IN ('regional_manager','operations') OR region_id=$3)`,
-		branches, account.Role, account.RegionID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM branches b JOIN actors a ON a.user_id=$2
+ WHERE b.branch_id=ANY($1) AND `+actorTerritory, branches, id).Scan(&count); err != nil {
 		return AdminUser{}, err
 	}
 	if count != len(branches) {

@@ -166,7 +166,7 @@ function moveMonth(delta) {
     .slice(0, 7);
 }
 const canPlan = computed(() =>
-  ["operations", "admin", "branch_manager"].includes(props.role),
+  ["operations", "admin", "branch_manager", "city_manager"].includes(props.role),
 );
 const branchName = (id) =>
   props.branches?.find((b) => b.branch_id === id)?.name || id;
@@ -827,14 +827,15 @@ onUnmounted(() =>
             />
           </div>
         </form>
+      </template>
 
         <div
-          v-if="!['completed', 'cancelled'].includes(selected.status)"
+          v-if="(role === 'operations' && !['completed', 'cancelled'].includes(selected.status)) || (role === 'branch_manager' && ['assigned', 'in_progress'].includes(selected.status))"
           class="drawer-form"
         >
           <h3>Ход выполнения</h3>
           <label>
-            Результат или причина отмены
+            {{ role === 'operations' ? 'Результат или причина отмены' : 'Результат работы' }}
             <Textarea
               v-model="forms[selected.work_id].result"
               rows="3"
@@ -856,6 +857,7 @@ onUnmounted(() =>
               @click="transition(selected, 'completed')"
             />
             <Button
+              v-if="role === 'operations'"
               label="Отменить работу"
               severity="danger"
               outlined
@@ -864,7 +866,6 @@ onUnmounted(() =>
             />
           </div>
         </div>
-      </template>
     </section>
   </Drawer>
 

@@ -36,6 +36,7 @@
     "branch_id": "branch-a",
     "name": "Отделение А",
     "region_id": "77",
+    "region_name": "Москва",
     "area_m2": "120",
     "consumer_category": "Прочие потребители",
     "includes_vat": false,

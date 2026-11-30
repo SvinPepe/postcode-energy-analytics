@@ -93,6 +93,9 @@ func run() error {
 	if err = prepare(ctx, pool, &archive.Reader); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
+	if err = seedNetworkAccounts(ctx, app.DB()); err != nil {
+		return fmt.Errorf("network demo accounts: %w", err)
+	}
 	auth, err := app.HTTPAdaptor()
 	if err != nil {
 		return err
@@ -141,6 +144,7 @@ func run() error {
 	server := api.Server{
 		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
+		Network:       analytics.NetworkService{DB: pool},
 		Assistant:     analytics.NewYandexAssistant(pool, os.Getenv("YANDEX_API_KEY"), os.Getenv("YANDEX_FOLDER_ID")),
 		Copilot:       copilot,
 		Conversations: conversations,
@@ -231,6 +235,9 @@ func prepare(ctx context.Context, pool *sql.DB, archive fsio.FS) error {
 	}
 	if err := metering.ImportArchive(ctx, tx, archive); err != nil {
 		return err
+	}
+	if err := seedNetwork(ctx, tx); err != nil {
+		return fmt.Errorf("network demo: %w", err)
 	}
 	if err := operations.ImportArchive(ctx, tx, archive); err != nil {
 		return err

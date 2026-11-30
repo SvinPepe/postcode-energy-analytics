@@ -1,0 +1,96 @@
+{
+  "period": "2026-10",
+  "resource_id": "EL",
+  "unit": "kWh",
+  "level": "object",
+  "regions": [
+    {
+      "id": "66",
+      "name": "Свердловская область",
+      "region_id": "66"
+    }
+  ],
+  "cities": [
+    {
+      "id": "66-ekb",
+      "name": "Екатеринбург",
+      "region_id": "66",
+      "city_id": "66-ekb",
+      "latitude": 56.839,
+      "longitude": 60.605
+    }
+  ],
+  "rows": [
+    {
+      "id": "NET-66-EKB-SORT-01",
+      "name": "Сортировочный центр Екатеринбург · 01",
+      "region_id": "66",
+      "city_id": "66-ekb",
+      "latitude": 56.85,
+      "longitude": 60.591,
+      "branch_id": "NET-66-EKB-SORT-01",
+      "kind": "sorting_center",
+      "data_source": "synthetic_network",
+      "object_count": 1,
+      "assessed_count": 1,
+      "quantity_count": 1,
+      "cost_count": 1,
+      "anomaly_count": 1,
+      "comparable_count": 1,
+      "priced_anomaly_count": 1,
+      "quantity": "68391.54",
+      "cost_rub": "524563.11",
+      "quantity_per_m2": "29.34",
+      "index": "163.00",
+      "actual_kwh": "68391.54",
+      "expected_kwh": "41958",
+      "excess_cost_rub": "202745.25",
+      "index_change": "8.00"
+    }
+  ],
+  "problems": [
+    {
+      "id": "NET-66-EKB-SORT-01",
+      "name": "Сортировочный центр Екатеринбург · 01",
+      "region_id": "66",
+      "city_id": "66-ekb",
+      "latitude": 56.85,
+      "longitude": 60.591,
+      "branch_id": "NET-66-EKB-SORT-01",
+      "kind": "sorting_center",
+      "data_source": "synthetic_network",
+      "object_count": 1,
+      "assessed_count": 1,
+      "quantity_count": 1,
+      "cost_count": 1,
+      "anomaly_count": 1,
+      "comparable_count": 1,
+      "priced_anomaly_count": 1,
+      "quantity": "68391.54",
+      "cost_rub": "524563.11",
+      "quantity_per_m2": "29.34",
+      "index": "163.00",
+      "actual_kwh": "68391.54",
+      "expected_kwh": "41958",
+      "excess_cost_rub": "202745.25",
+      "index_change": "8.00"
+    }
+  ],
+  "summary": {
+    "object_count": 1,
+    "assessed_count": 1,
+    "quantity_count": 1,
+    "cost_count": 1,
+    "anomaly_count": 1,
+    "comparable_count": 1,
+    "priced_anomaly_count": 1,
+    "quantity": "68391.54",
+    "cost_rub": "524563.11",
+    "quantity_per_m2": "29.34",
+    "index": "163.00",
+    "actual_kwh": "68391.54",
+    "expected_kwh": "41958",
+    "excess_cost_rub": "202745.25",
+    "index_change": "8.00"
+  }
+}

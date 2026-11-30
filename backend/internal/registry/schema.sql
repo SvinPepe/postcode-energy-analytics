@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS regions (
     climate_proxy text NOT NULL,
     timezone text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS localities (
+    city_id text PRIMARY KEY,
+    region_id text NOT NULL REFERENCES regions,
+    name text NOT NULL,
+    latitude double precision NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    UNIQUE (city_id, region_id),
+    UNIQUE (region_id, name)
+);
 CREATE TABLE IF NOT EXISTS branch_types (
     type_id text PRIMARY KEY,
     name text NOT NULL

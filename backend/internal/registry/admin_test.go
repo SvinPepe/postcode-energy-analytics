@@ -96,12 +96,12 @@ func TestAdminUsersAndSetBranchAccess(t *testing.T) {
 		empID     = "00000000-0000-4000-8000-000000000003"
 		mgrID     = "00000000-0000-4000-8000-000000000004"
 	)
-	cols := []string{"user_id", "username", "role", "display_name", "active", "region_id", "archive_scope", "branch_ids"}
+	cols := []string{"user_id", "username", "role", "display_name", "active", "region_id", "city_id", "branch_id", "archive_scope", "branch_ids"}
 
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WillReturnRows(sqlmock.NewRows(cols).
-			AddRow(adminID, "admin", "admin", "admin", true, "", false, `["branch-a","branch-b"]`).
-			AddRow(archAdmID, "USR-ADMIN", "admin", "Архивный админ", true, "", true, `["OPS-47-005"]`))
+			AddRow(adminID, "admin", "admin", "admin", true, "", "", "", false, `["branch-a","branch-b"]`).
+			AddRow(archAdmID, "USR-ADMIN", "admin", "Архивный админ", true, "", "", "", true, `["OPS-47-005"]`))
 
 	users, err := s.AdminUsers(ctx)
 	if err != nil || len(users) != 2 || users[0].AccessEditable || !users[1].AccessEditable {
@@ -123,7 +123,7 @@ func TestAdminUsersAndSetBranchAccess(t *testing.T) {
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(cols).AddRow(adminID, "admin", "admin", "admin", true, "", false, `["branch-a"]`))
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(adminID, "admin", "admin", "admin", true, "", "", "", false, `["branch-a"]`))
 	mock.ExpectRollback()
 	if _, err := s.SetBranchAccess(ctx, adminID, []string{}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("admin access edit = %v, want ErrConflict", err)
@@ -134,9 +134,9 @@ func TestAdminUsersAndSetBranchAccess(t *testing.T) {
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(cols).AddRow(mgrID, "manager", "regional_manager", "manager", true, "77", false, `["branch-a"]`))
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(mgrID, "manager", "regional_manager", "manager", true, "77", "", "", false, `["branch-a"]`))
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM branches").
-		WithArgs(sqlmock.AnyArg(), "regional_manager", "77").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectRollback()
 	if _, err := s.SetBranchAccess(ctx, mgrID, []string{"OPS-47-005"}); !errors.Is(err, ErrInvalid) {
@@ -148,16 +148,16 @@ func TestAdminUsersAndSetBranchAccess(t *testing.T) {
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(cols).AddRow(empID, "employee", "employee", "employee", true, "", false, `["branch-b"]`))
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(empID, "employee", "employee", "employee", true, "", "", "branch-b", false, `["branch-b"]`))
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM branches").
-		WithArgs(sqlmock.AnyArg(), "employee", "").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectExec("DELETE FROM actor_branch_access WHERE user_id=\\$1").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO actor_branch_access").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE actors SET branch_access_overridden=true WHERE user_id=\\$1").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT a.user_id::text, u.username, a.role").
 		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(cols).AddRow(empID, "employee", "employee", "employee", true, "", false, `[]`))
+		WillReturnRows(sqlmock.NewRows(cols).AddRow(empID, "employee", "employee", "employee", true, "", "", "branch-b", false, `[]`))
 	mock.ExpectCommit()
 
 	updated, err := s.SetBranchAccess(ctx, empID, []string{})

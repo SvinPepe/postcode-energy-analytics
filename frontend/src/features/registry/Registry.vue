@@ -241,11 +241,11 @@ async function removePhoto(id) {
   <div :class="{ 'registry-layout': hasBranchChoice, 'mobile-card-active': mobileShowCard }">
     <section v-if="hasBranchChoice || !branches.length" class="panel registry-list-panel">
       <div class="toolbar">
-        <h2>Отделения <span v-if="visibleBranches.length" class="count-pill">{{ visibleBranches.length }}</span></h2>
+        <h2>Объекты <span v-if="visibleBranches.length" class="count-pill">{{ visibleBranches.length }}</span></h2>
       </div>
       <div v-if="hasBranchChoice" class="registry-filters">
         <label class="filter-search">
-          Поиск ОПС
+          Поиск объекта
           <InputText v-model="search" type="search" placeholder="Название, код или регион" />
         </label>
         <label>
@@ -258,7 +258,7 @@ async function removePhoto(id) {
         </label>
       </div>
 
-      <div v-if="visibleBranches.length" class="branch-list" tabindex="0" role="listbox" aria-label="Список отделений">
+      <div v-if="visibleBranches.length" class="branch-list" tabindex="0" role="listbox" aria-label="Список объектов">
         <button
           v-for="b in visibleBranches"
           :key="b.branch_id"

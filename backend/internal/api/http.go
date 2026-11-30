@@ -38,6 +38,7 @@ type Server struct {
 	Tariffs       metering.TariffAdmin
 	Insights      analytics.Reader
 	Overview      analytics.OverviewReader
+	Network       analytics.NetworkReader
 	Assistant     analytics.Assistant
 	Copilot       assistant.Service
 	Conversations *assistant.Memory
@@ -223,7 +224,14 @@ func (s Server) Routes(mux *http.ServeMux) {
 		return struct {
 			registry.Actor
 			CanAdminister bool `json:"can_administer"`
-		}{a, a.Allows(registry.Administer, "")}, nil
+			CanRecord     bool `json:"can_record"`
+			CanRequest    bool `json:"can_request"`
+			CanExplain    bool `json:"can_explain"`
+			CanPlanWork   bool `json:"can_plan_work"`
+			CanPerform    bool `json:"can_perform_work"`
+		}{a, a.Allows(registry.Administer, ""), a.Allows(registry.Record, ""),
+			a.Allows(registry.Request, ""), a.Allows(registry.Explain, ""),
+			a.Allows(registry.PlanWork, ""), a.Allows(registry.Perform, "")}, nil
 	}))
 	s.adminRoutes(mux, root+"/admin")
 	s.analyticsRoutes(mux, root)
