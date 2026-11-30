@@ -36,6 +36,8 @@ const names = {
   completed: "Завершена",
   cancelled: "Отменена",
 };
+const workCount = (n) =>
+  `${n} ${n % 100 >= 11 && n % 100 <= 14 ? "работ" : n % 10 === 1 ? "работа" : n % 10 >= 2 && n % 10 <= 4 ? "работы" : "работ"}`;
 const today = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" }).format(
     new Date(),
@@ -371,8 +373,12 @@ onMounted(() => run(async () => {}));
           v-model="plan.assignee"
           list="operation-assignees"
           maxlength="200"
-          placeholder="Можно назначить позже"
+          placeholder="Имя сотрудника или бригады"
       /></label>
+      <p v-if="role === 'operations'">
+        Исполнитель задаётся свободным текстом: сотрудник или бригада. Это
+        назначение работы, а не выдача доступа к сайту.
+      </p>
       <label>Срок<input type="date" v-model="plan.due_date" required /></label>
       <label
         >Подрядчик<select v-model="plan.contractor_id">
@@ -397,7 +403,7 @@ onMounted(() => run(async () => {}));
     </form>
   </Dialog>
   <section v-if="view === 'journal'" class="panel">
-    <p>{{ filtered.length }} работ</p>
+    <p>{{ workCount(filtered.length) }}</p>
     <p v-if="!filtered.length">
       Работ по выбранным фильтрам нет. Измените отделение, статус или поиск.
     </p>
@@ -456,12 +462,9 @@ onMounted(() => run(async () => {}));
           @click="pickedDay = pickedDay === day ? '' : day"
         >
           <strong>{{ Number(day.slice(-2)) }}</strong>
-          <small v-if="filtered.some((w) => w.due_date === day)"
-            >{{
-              filtered.filter((w) => w.due_date === day).length
-            }}
-            работ</small
-          >
+          <small v-if="filtered.some((w) => w.due_date === day)">{{
+            workCount(filtered.filter((w) => w.due_date === day).length)
+          }}</small>
         </button>
         <span v-else class="calendar-blank" />
       </template>
@@ -582,7 +585,11 @@ onMounted(() => run(async () => {}));
               v-model="forms[selected.work_id].assignee"
               list="operation-assignees"
               required
-              maxlength="200" /></label
+              maxlength="200"
+            /><small
+              >Свободный текст: имя сотрудника или бригады. Права доступа не
+              меняются.</small
+            ></label
           ><label
             >Срок<input
               type="date"
