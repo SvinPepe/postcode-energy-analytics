@@ -38,14 +38,15 @@ assert.equal(archived.length, 768);
 response("works", archived);
 assert.equal((await call("/contractors", "admin")).length, 12);
 assert.ok((await call("/reminders", "admin")).length > 0);
-const kind = "ops_check_" + Date.now();
-await call(
-  "/admin/catalog/work_types",
-  "admin",
-  "POST",
-  { id: kind, name: "Диагностика вентиляции" },
-  201,
-);
+const kind = "ops_smoke_kind";
+if (!(await call("/catalog", "admin")).work_types.some((t) => t.id === kind))
+  await call(
+    "/admin/catalog/work_types",
+    "admin",
+    "POST",
+    { id: kind, name: "Диагностика вентиляции" },
+    201,
+  );
 assert.ok(
   (await call("/catalog", "head")).work_types.some((t) => t.id === kind),
 );
