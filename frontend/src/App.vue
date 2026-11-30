@@ -466,8 +466,8 @@ onUnmounted(() => {
       <component
         v-else
         :is="sections[section]"
-@context="setAssistantContext"
-                :key="section === 'Учёт' ? section + selected : section"
+        @context="setAssistantContext"
+        :key="section === 'Учёт' ? section + selected : section"
         :branches="branches"
         :branch="selected"
         :draft="plannedDraft"
@@ -492,5 +492,5 @@ onUnmounted(() => {
 <style scoped>
 .branch-back { width: fit-content; margin-bottom: 8px; }
 @media(min-width:761px){.app-shell.with-assistant{margin-right:410px}}
-@media(min-width:761px) and (max-width:1250px){.app-shell.with-assistant{display:block}.with-assistant .section-nav{position:static;display:flex;overflow-x:auto;margin-bottom:20px}.with-assistant .section-nav-label{display:none}.with-assistant .section-nav button{width:auto;white-space:nowrap}}
+@media(min-width:761px) and (max-width:1550px){.app-shell.with-assistant{display:block}.with-assistant .section-nav{position:static;display:flex;overflow-x:auto;margin-bottom:20px}.with-assistant .section-nav-label{display:none}.with-assistant .section-nav button{width:auto;white-space:nowrap}}
 </style>

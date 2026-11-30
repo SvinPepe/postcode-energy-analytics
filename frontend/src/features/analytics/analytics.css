@@ -310,3 +310,7 @@
     z-index: 2;
   }
 }
+
+/* The assistant reduces the usable column without changing viewport width. */
+.overview-controls { container-type: inline-size; }
+@container (max-width: 620px) { .overview-filters { grid-template-columns: minmax(0, 1fr); } }
