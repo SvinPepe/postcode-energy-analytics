@@ -31,17 +31,18 @@ type Resetter interface {
 }
 
 type Server struct {
-	Auth      Authenticator
-	Registry  registry.Repository
-	Admin     registry.AdminRepository
-	Usage     metering.Service
-	Tariffs   metering.TariffAdmin
-	Insights  analytics.Reader
-	Overview  analytics.OverviewReader
-	Assistant analytics.Assistant
-	Copilot   assistant.Service
-	Works     operations.Manager
-	Demo      Resetter
+	Auth          Authenticator
+	Registry      registry.Repository
+	Admin         registry.AdminRepository
+	Usage         metering.Service
+	Tariffs       metering.TariffAdmin
+	Insights      analytics.Reader
+	Overview      analytics.OverviewReader
+	Assistant     analytics.Assistant
+	Copilot       assistant.Service
+	Conversations *assistant.Memory
+	Works         operations.Manager
+	Demo          Resetter
 }
 
 type handler func(context.Context, registry.Actor, *http.Request) (any, error)

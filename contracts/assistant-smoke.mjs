@@ -49,6 +49,33 @@ const path = (b) =>
   "/branches/" + b + "/assistant?resource_id=water&period=2026-10";
 const reply = await call(path("branch-b"), employee, body);
 response("assistantAsk", reply);
+assert.ok(reply.conversation_id);
+const continued = await call(path("branch-b"), employee, {
+  ...body,
+  question: "А что проверить в первую очередь?",
+  conversation_id: reply.conversation_id,
+});
+assert.equal(continued.conversation_id, reply.conversation_id);
+await call(
+  path("branch-b"),
+  admin,
+  { ...body, conversation_id: reply.conversation_id },
+  "POST",
+  409,
+);
+await call(
+  "/assistant/conversations/" + reply.conversation_id,
+  employee,
+  undefined,
+  "DELETE",
+);
+await call(
+  path("branch-b"),
+  employee,
+  { ...body, conversation_id: reply.conversation_id },
+  "POST",
+  409,
+);
 assert.equal(reply.mode, "local");
 assert.equal(reply.sources.length, 3);
 const calc = reply.sources.find((s) => s.id === "calculation").data;

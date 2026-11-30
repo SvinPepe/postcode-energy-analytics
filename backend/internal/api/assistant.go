@@ -2,11 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,19 +23,26 @@ import (
 )
 
 func (s Server) assistantRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("DELETE /api/v1/assistant/conversations/{conversation}", s.protect(registry.Read, func(_ context.Context, a registry.Actor, r *http.Request) (any, error) {
+		if s.Conversations != nil {
+			s.Conversations.Forget(r.PathValue("conversation"), a.UserID)
+		}
+		return map[string]bool{"deleted": true}, nil
+	}))
 	mux.HandleFunc("GET /api/v1/assistant/models", s.protect(registry.Read, func(context.Context, registry.Actor, *http.Request) (any, error) { return s.Copilot.Models(), nil }))
 	mux.HandleFunc("POST /api/v1/branches/{branch}/assistant", s.protect(registry.Read, s.askAssistant))
 }
 func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
 	var p struct {
-		Question string `json:"question"`
-		Model    string `json:"model"`
+		Question       string `json:"question"`
+		Model          string `json:"model"`
+		ConversationID string `json:"conversation_id"`
 	}
 	if err := decode(r, &p); err != nil {
 		return nil, err
 	}
 	p.Question = strings.TrimSpace(p.Question)
-	if p.Question == "" || utf8.RuneCountInString(p.Question) > 1200 || len(p.Model) > 60 {
+	if p.Question == "" || utf8.RuneCountInString(p.Question) > 1200 || len(p.Model) > 60 || len(p.ConversationID) > 36 {
 		return nil, metering.ErrInvalid
 	}
 	k := queryKey(r)
@@ -41,11 +52,18 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	ctx, cancel := context.WithTimeout(ctx, 24*time.Second)
 	defer cancel()
 	requestID := uuid.NewString()
+	permissions := func(a registry.Actor) string {
+		ids := append([]string(nil), a.BranchIDs...)
+		sort.Strings(ids)
+		raw, _ := json.Marshal([]any{a.Role, ids})
+		return string(raw)
+	}
+	initialPermissions := permissions(actor)
 	// Always require explicit membership, including admins. This also prevents
 	// stale model/tool results being returned after an administrator revokes access.
 	check := func(ctx context.Context) error {
 		fresh, err := s.Registry.Actor(ctx, actor.UserID)
-		if err != nil || !fresh.Allows(registry.Read, k.BranchID) || !slices.Contains(fresh.BranchIDs, k.BranchID) {
+		if err != nil || !fresh.Allows(registry.Read, k.BranchID) || !slices.Contains(fresh.BranchIDs, k.BranchID) || permissions(fresh) != initialPermissions {
 			return assistant.ErrAccess
 		}
 		actor = fresh
@@ -107,7 +125,31 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		log.Printf("assistant request=%s tool=%s", requestID, name)
 		return src, nil
 	}
-	reply, err := s.Copilot.Ask(ctx, p.Model, p.Question, broker, check)
+	if err := check(ctx); err != nil {
+		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
+	}
+	sessionHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+	encoded, _ := json.Marshal([]any{k, p.Model, initialPermissions, fmt.Sprintf("%x", sessionHash)})
+	scope := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	conversationID := ""
+	var history []assistant.Message
+	if s.Conversations != nil {
+		var err error
+		conversationID, history, err = s.Conversations.Begin(p.ConversationID, actor.UserID, scope)
+		if errors.Is(err, assistant.ErrConversation) {
+			return nil, HTTPError{http.StatusConflict, "Диалог истёк или область доступа изменилась. Очистите диалог и повторите вопрос."}
+		}
+		if err != nil {
+			return nil, HTTPError{http.StatusConflict, "Дождитесь завершения предыдущего вопроса."}
+		}
+	}
+	released := false
+	defer func() {
+		if s.Conversations != nil && !released {
+			s.Conversations.Finish(conversationID, actor.UserID, scope, "", "", false)
+		}
+	}()
+	reply, err := s.Copilot.AskWithHistory(ctx, p.Model, p.Question, history, broker, check)
 	if errors.Is(err, assistant.ErrAccess) {
 		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
 	}
@@ -118,6 +160,11 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		return nil, err
 	}
 	reply.RequestID = requestID
+	reply.ConversationID = conversationID
+	if s.Conversations != nil {
+		s.Conversations.Finish(conversationID, actor.UserID, scope, p.Question, reply.Answer, true)
+		released = true
+	}
 	log.Printf("assistant request=%s mode=%s sources=%d", requestID, reply.Mode, len(reply.Sources))
 	return reply, nil
 }

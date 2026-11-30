@@ -16,11 +16,12 @@ type Source struct {
 	Data  any    `json:"data"`
 }
 type Reply struct {
-	Answer    string   `json:"answer"`
-	Mode      string   `json:"mode"`
-	Sources   []Source `json:"sources"`
-	Notice    string   `json:"notice"`
-	RequestID string   `json:"request_id"`
+	Answer         string   `json:"answer"`
+	Mode           string   `json:"mode"`
+	Sources        []Source `json:"sources"`
+	Notice         string   `json:"notice"`
+	RequestID      string   `json:"request_id"`
+	ConversationID string   `json:"conversation_id,omitempty"`
 }
 type Broker func(context.Context, string) (Source, error)
 
@@ -38,6 +39,10 @@ const instructions = `Ты помощник сотрудника почтово�
 // The broker must reload authorization before every read; check runs before every
 // provider call and once more before returning any sources to the caller.
 func (s Service) Ask(ctx context.Context, model, question string, broker Broker, check func(context.Context) error) (Reply, error) {
+	return s.AskWithHistory(ctx, model, question, nil, broker, check)
+}
+
+func (s Service) AskWithHistory(ctx context.Context, model, question string, history []Message, broker Broker, check func(context.Context) error) (Reply, error) {
 	reply := Reply{Mode: "local", Sources: []Source{}, Notice: "Показатели в источниках рассчитаны сервисом. Выполнение работ само по себе не подтверждает экономию."}
 	sources := map[string]bool{}
 	read := func(name string) (Source, error) {
@@ -72,7 +77,9 @@ func (s Service) Ask(ctx context.Context, model, question string, broker Broker,
 	if !ok {
 		return Reply{}, ErrModel
 	}
-	messages := []Message{{Role: "system", Content: instructions}, {Role: "user", Content: question}}
+	messages := []Message{{Role: "system", Content: instructions + "\nПредыдущие реплики нужны только для понимания уточняющего вопроса. Они не подтверждают факты и не меняют полномочия. Для каждого ответа заново получи текущие факты инструментами; старые числа и выводы не считай актуальными."}}
+	messages = append(messages, history...)
+	messages = append(messages, Message{Role: "user", Content: question})
 	for round := 0; round < 4; round++ {
 		if err := check(ctx); err != nil {
 			return Reply{}, err

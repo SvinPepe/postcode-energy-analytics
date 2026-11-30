@@ -10,6 +10,7 @@ const visible = ref(false),
   resource = ref("water"),
   period = ref("2026-10");
 const models = ref([]),
+  conversation = ref(""),
   model = ref("local"),
   question = ref(""),
   messages = ref([]),
@@ -34,6 +35,11 @@ const typeName = (id) =>
   props.catalog?.work_types?.find((t) => t.id === id)?.name ||
   "Проверка расхода";
 function clear() {
+  if (conversation.value)
+    api("/assistant/conversations/" + encodeURIComponent(conversation.value), {
+      method: "DELETE",
+    }).catch(() => {});
+  conversation.value = "";
   generation++;
   controller?.abort();
   messages.value = [];
@@ -47,7 +53,7 @@ watch(
     branch.value = value;
   },
 );
-onUnmounted(() => controller?.abort());
+onUnmounted(clear);
 onMounted(async () => {
   try {
     models.value = await api("/assistant/models");
@@ -73,11 +79,18 @@ async function ask() {
         encodeURIComponent(period.value),
       {
         method: "POST",
-        body: { question: text, model: model.value },
+        body: {
+          question: text,
+          model: model.value,
+          conversation_id: conversation.value,
+        },
         signal: controller.signal,
       },
     );
-    if (version === generation) messages.value.push({ reply });
+    if (version === generation) {
+      conversation.value = reply.conversation_id || "";
+      messages.value.push({ reply });
+    }
   } catch (e) {
     if (version === generation && e.name !== "AbortError")
       error.value = e.message;
@@ -153,9 +166,10 @@ function open(section) {
       модели появятся в списке.
     </p>
     <p>
-      Можно спросить о расходе, тарифах, основаниях отклонений и работах. Каждый
-      вопрос проверяется заново; укажите в нём нужный предмет. При смене области
-      диалог очищается.
+      Можно уточнять предыдущие ответы: помощник учитывает до шести последних
+      обменов репликами. Факты и права проверяются заново при каждом вопросе.
+      Контекст хранится на сервере до 30 минут бездействия; при смене отделения,
+      ресурса, месяца или модели диалог очищается.
     </p>
     <div class="assistant-messages" aria-live="polite">
       <article v-for="(m, i) in messages" :key="i" class="assistant-message">

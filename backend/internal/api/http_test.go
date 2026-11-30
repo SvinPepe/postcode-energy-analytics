@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/assistant"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
@@ -361,14 +362,15 @@ func newTestMux() http.Handler {
 		},
 	}
 	srv := Server{
-		Auth:     fakeAuth{"t-emp": "u-emp", "t-mgr": "u-mgr", "t-adm": "u-adm", "t-net": "u-net"},
-		Registry: reg,
-		Admin:    adm,
-		Usage:    fakeUsage{},
-		Tariffs:  tariffs,
-		Insights: fakeInsights{},
-		Works:    fakeWorks{},
-		Demo:     fakeDemo{resets: &demoResets},
+		Auth:          fakeAuth{"t-emp": "u-emp", "t-emp-other-session": "u-emp", "t-mgr": "u-mgr", "t-adm": "u-adm", "t-net": "u-net"},
+		Registry:      reg,
+		Admin:         adm,
+		Usage:         fakeUsage{},
+		Conversations: assistant.NewMemory(),
+		Tariffs:       tariffs,
+		Insights:      fakeInsights{},
+		Works:         fakeWorks{},
+		Demo:          fakeDemo{resets: &demoResets},
 	}
 	mux := http.NewServeMux()
 	srv.Routes(mux)

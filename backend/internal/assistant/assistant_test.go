@@ -26,6 +26,9 @@ func TestToolLoopAndAccessRevocation(t *testing.T) {
 					t.Fatal(err)
 				}
 				calls++
+				if len(input.Messages) < 4 || input.Messages[1].Role != "user" || input.Messages[1].Content != "Почему вырос расход?" || input.Messages[2].Role != "assistant" {
+					t.Error("trusted server conversation history not supplied")
+				}
 				message := Message{Content: "Расход 28 [calculation]"}
 				finish := "stop"
 				if calls == 1 {
@@ -43,7 +46,7 @@ func TestToolLoopAndAccessRevocation(t *testing.T) {
 			}))
 			defer server.Close()
 			s := Service{Clients: map[string]Client{"test": {Config: Config{Model: "m", Endpoint: server.URL, AuthScheme: "Bearer"}, key: "secret", HTTP: server.Client()}}, Reserve: func(context.Context) (bool, error) { return true, nil }}
-			reply, err := s.Ask(context.Background(), "test", "Что проверить?", func(_ context.Context, name string) (Source, error) {
+			reply, err := s.AskWithHistory(context.Background(), "test", "Что проверить?", []Message{{Role: "user", Content: "Почему вырос расход?"}, {Role: "assistant", Content: "Нужно сверить данные."}}, func(_ context.Context, name string) (Source, error) {
 				reads++
 				return Source{ID: name, Data: map[string]string{"quantity": "28"}}, nil
 			}, func(context.Context) error {
