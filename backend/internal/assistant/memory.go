@@ -27,6 +27,7 @@ type Memory struct {
 	now     func() time.Time
 	storage vault
 	policy  func() Policy
+	dirty   bool
 }
 
 func NewMemory() *Memory { return &Memory{entries: map[string]*conversation{}, now: time.Now} }
@@ -70,7 +71,9 @@ func (m *Memory) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return m.storage.save(raw)
+	err = m.storage.save(raw)
+	m.dirty = err != nil
+	return err
 }
 func (m *Memory) Begin(id, owner, scope string) (string, []Message, error) {
 	m.mu.Lock()
@@ -80,9 +83,16 @@ func (m *Memory) Begin(id, owner, scope string) (string, []Message, error) {
 	if m.policy != nil {
 		retention = time.Duration(m.policy().RetentionMinutes) * time.Minute
 	}
+	removed := false
 	for key, c := range m.entries {
 		if now.Sub(c.updated) > retention && !c.busy {
 			delete(m.entries, key)
+			removed = true
+		}
+	}
+	if removed {
+		if err := m.saveLocked(); err != nil {
+			return "", nil, err
 		}
 	}
 	if id == "" {
@@ -166,7 +176,7 @@ func (m *Memory) Prune() error {
 	if m.policy != nil {
 		retention = time.Duration(m.policy().RetentionMinutes) * time.Minute
 	}
-	changed := false
+	changed := m.dirty
 	for id, c := range m.entries {
 		if !c.busy && m.now().Sub(c.updated) > retention {
 			delete(m.entries, id)

@@ -34,6 +34,7 @@ type Actions struct {
 	mu      sync.Mutex
 	entries map[string]storedAction
 	storage vault
+	dirty   bool
 }
 
 func NewActions(path, secret string) (*Actions, error) {
@@ -61,7 +62,9 @@ func (s *Actions) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return s.storage.save(raw)
+	err = s.storage.save(raw)
+	s.dirty = err != nil
+	return err
 }
 func (s *Actions) Propose(a Action) (Action, error) {
 	s.mu.Lock()
@@ -149,7 +152,7 @@ func (s *Actions) List(owner, authority string) []Action {
 func (s *Actions) Prune() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := false
+	changed := s.dirty
 	for id, entry := range s.entries {
 		if entry.Status != "running" && time.Since(entry.Created) > 7*24*time.Hour {
 			delete(s.entries, id)

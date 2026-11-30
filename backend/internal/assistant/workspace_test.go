@@ -142,6 +142,21 @@ func TestActionLeasePersistenceAndReplay(t *testing.T) {
 		t.Fatal("cached action lost", err)
 	}
 }
+func TestExpiredHistoryIsErasedOnDiskWithoutAnotherQuestion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.enc")
+	policy := func() Policy { return DefaultPolicy() }
+	memory, _ := NewPersistentMemory(path, "secret", policy)
+	id, _, _ := memory.Begin("", "owner", "scope")
+	memory.Finish(id, "owner", "scope", "Вопрос", "Ответ", true)
+	memory.now = func() time.Time { return time.Now().Add(25 * time.Hour) }
+	if _, _, err := memory.Begin(id, "owner", "scope"); !errors.Is(err, ErrConversation) {
+		t.Fatal("expired context accepted")
+	}
+	reloaded, err := NewPersistentMemory(path, "secret", policy)
+	if err != nil || len(reloaded.entries) != 0 {
+		t.Fatal("expired text still on disk", err)
+	}
+}
 func TestProviderTimeoutLeavesFallbackContextAlive(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(time.Second) }))
 	defer server.Close()
