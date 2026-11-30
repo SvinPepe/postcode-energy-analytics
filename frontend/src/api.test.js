@@ -11,6 +11,8 @@ import {
   periodQuery,
   noMetersMessage,
   setCatalog,
+  number,
+  formatTextNumbers,
 } from './api.js'
 
 test('diffDecimal and compareDecimal avoid float drift', () => {
@@ -39,6 +41,15 @@ test('isExternalUrl, resourceTitle, and periodQuery', () => {
   setCatalog({ resources: [{ resource_id: 'HEAT', name: 'Тепловая энергия' }] })
   assert.equal(resourceTitle('HEAT'), 'Тепловая энергия')
   assert.equal(resourceTitle('water'), 'Питьевая вода')
+})
+
+test('number and formatTextNumbers cap display precision to 2 decimals by default', () => {
+  assert.equal(number('9.656655'), '9,66')
+  assert.equal(number('1240.125', 6), '1\u00a0240,125')
+  assert.equal(
+    formatTextNumbers('Проверка подтвердит устранимый расход 1.6663454545454545 м³ ежемесячно.'),
+    'Проверка подтвердит устранимый расход 1,67 м³ ежемесячно.',
+  )
 })
 
 test('api handles 204, non-JSON error responses, and JSON responses', async () => {

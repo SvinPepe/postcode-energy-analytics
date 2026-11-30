@@ -652,7 +652,9 @@ onUnmounted(() =>
   <Dialog
     v-model:visible="showPlan"
     modal
+    blockScroll
     header="Запланировать работу"
+    class="plan-dialog"
     :style="{ width: '44rem', maxWidth: '95vw' }"
     :closable="!busy"
     :close-on-escape="!busy"
@@ -671,6 +673,7 @@ onUnmounted(() =>
           :options="workTypeOptions"
           optionLabel="name"
           optionValue="id"
+          appendTo="self"
           @change="plan.contractor_id = ''"
         />
       </label>
@@ -695,6 +698,7 @@ onUnmounted(() =>
           optionLabel="name"
           optionValue="contractor_id"
           placeholder="Без подрядчика"
+          appendTo="self"
         />
       </label>
       <div class="planning-actions">

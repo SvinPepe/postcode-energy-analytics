@@ -105,21 +105,55 @@ const modes = [
   { id: 'per_visitor', title: 'На посетителя' },
 ]
 
-const chartMetricOptions = computed(() => {
-  const opts = [{ id: 'priority', label: 'Перерасход (₽/мес)' }]
-  for (const r of resources.value) {
-    opts.push({ id: r.resource_id, label: `${r.name} (${unit(r)})` })
+const hasPriorityData = computed(() =>
+  rows.value.some((row) => row.priority_rub !== null),
+)
+
+const chartTabs = computed(() => {
+  const tabs = []
+  if (hasPriorityData.value) {
+    tabs.push({ id: 'priority', label: 'Перерасход (₽)' })
   }
-  return opts
+  const candidateResources = selected.value.length
+    ? resources.value.filter((r) => selected.value.includes(r.resource_id))
+    : resources.value
+  for (const r of candidateResources) {
+    if (rows.value.some((row) => value(metric(row, r)) !== null)) {
+      tabs.push({ id: r.resource_id, label: r.name })
+    }
+  }
+  return tabs
+})
+
+const effectiveChartTab = computed({
+  get() {
+    if (chartTabs.value.some((t) => t.id === chartFocus.value)) {
+      return chartFocus.value
+    }
+    return chartTabs.value[0]?.id || ''
+  },
+  set(val) {
+    chartFocus.value = val
+  },
 })
 
 const activeChartResource = computed(() =>
-  resources.value.find((r) => r.resource_id === chartFocus.value),
+  resources.value.find((r) => r.resource_id === effectiveChartTab.value),
 )
 
+const chartIsMoney = computed(() => effectiveChartTab.value === 'priority')
+
+const chartTitle = computed(() => {
+  if (chartIsMoney.value) return 'Топ отделений по оценке перерасхода'
+  if (activeChartResource.value) {
+    return `${activeChartResource.value.name} · сравнение отделений`
+  }
+  return 'Сравнение отделений'
+})
+
 const chartItems = computed(() => {
-  if (chartFocus.value === 'priority') {
-    const ranked = rows.value
+  if (chartIsMoney.value) {
+    return rows.value
       .filter((row) => row.priority_rub !== null)
       .map((row) => ({
         id: row.branch_id,
@@ -129,9 +163,8 @@ const chartItems = computed(() => {
         tone: Number(row.priority_rub) > 0 ? 'danger' : 'primary',
         resourceId: selected.value[0] || resources.value[0]?.resource_id || 'water',
       }))
-    if (ranked.length) return ranked
   }
-  const res = activeChartResource.value || resources.value.find((r) => selected.value.includes(r.resource_id)) || resources.value[0]
+  const res = activeChartResource.value
   if (!res) return []
   return rows.value
     .map((row) => {
@@ -140,23 +173,18 @@ const chartItems = computed(() => {
       return {
         id: row.branch_id,
         label: row.name,
-        hint: row.area_m2 ? `${number(row.area_m2)} м²` : '',
+        hint: row.area_m2 ? `${number(row.area_m2, 2)} м²` : '',
         value: val,
-        tone: selected.value.includes(res.resource_id) ? 'primary' : 'warning',
+        tone: 'primary',
         resourceId: res.resource_id,
       }
     })
     .filter((i) => i.value !== null)
 })
 
-const chartIsMoney = computed(() =>
-  chartFocus.value === 'priority' && rows.value.some((r) => r.priority_rub !== null),
-)
-
 const chartUnit = computed(() => {
   if (chartIsMoney.value) return ''
-  const res = activeChartResource.value || resources.value.find((r) => selected.value.includes(r.resource_id)) || resources.value[0]
-  return res ? unit(res) : ''
+  return activeChartResource.value ? unit(activeChartResource.value) : ''
 })
 
 const detailRow = computed(() =>
@@ -275,8 +303,7 @@ function unit(resource) {
 function formatMetric(item) {
   const raw = value(item)
   if (raw === null || raw === undefined) return ''
-  if (mode.value === 'quantity') return number(raw)
-  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(Number(raw))
+  return number(raw)
 }
 
 function openDetail(branchId, resourceId) {
@@ -418,19 +445,23 @@ function signed(val) {
         :value-kind="chartIsMoney ? 'money' : 'quantity'"
         :unit="chartUnit"
         :active-id="drawerOpen ? detailBranch : ''"
-        :title="chartIsMoney ? 'Топ отделений по оценке перерасхода' : 'Сравнение отделений по выбранному ресурсу'"
-        subtitle="Нажмите на столбец, чтобы открыть разбор отделения"
+        :title="chartTitle"
+        subtitle="Нажмите на строку, чтобы открыть разбор отделения"
         @select="openDetailFromChart"
       >
-        <template #controls>
-          <Select
-            v-model="chartFocus"
-            :options="chartMetricOptions"
-            optionLabel="label"
-            optionValue="id"
-            class="chart-metric-select"
-            aria-label="Метрика графика"
-          />
+        <template v-if="chartTabs.length > 1" #controls>
+          <div class="chart-pills" role="group" aria-label="Показатель диаграммы">
+            <button
+              v-for="tab in chartTabs"
+              :key="tab.id"
+              type="button"
+              class="resource-chip compact"
+              :aria-pressed="effectiveChartTab === tab.id"
+              @click="effectiveChartTab = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
         </template>
       </RankingBarChart>
     </section>

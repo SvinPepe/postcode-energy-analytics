@@ -41,7 +41,7 @@ const bars = computed(() => {
       tone: 'reference',
       meta:
         Number(s.excess_quantity) > 0
-          ? `+${number(s.excess_quantity)} ${props.unit} (${money(s.excess_cost_rub)})`
+          ? `+${number(s.excess_quantity, 2)} ${props.unit} (${money(s.excess_cost_rub)})`
           : 'В пределах ориентира',
     })
   }
@@ -66,29 +66,22 @@ const actualX = computed(() => {
         <div class="signal-row-top">
           <span class="signal-label">{{ bar.label }}</span>
           <span class="signal-meta">
-            <strong>{{ number(bar.value) }} {{ unit }}</strong>
+            <strong>{{ number(bar.value, 2) }} {{ unit }}</strong>
             <small v-if="bar.meta">{{ bar.meta }}</small>
           </span>
         </div>
-        <svg class="signal-svg" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">
-          <rect x="0" y="1" width="100" height="10" rx="5" class="track" />
-          <rect
-            x="0"
-            y="1"
-            :width="Math.max(2, (Math.max(0, bar.value) / maxValue) * 100)"
-            height="10"
-            rx="5"
-            :class="['bar', bar.tone]"
+        <div class="signal-track" aria-hidden="true">
+          <div
+            class="signal-bar"
+            :class="bar.tone"
+            :style="{ width: Math.max(2, (Math.max(0, bar.value) / maxValue) * 100) + '%' }"
           />
-          <line
+          <span
             v-if="actualX !== null && bar.key !== 'actual'"
-            :x1="actualX"
-            :x2="actualX"
-            y1="0"
-            y2="12"
             class="actual-marker"
+            :style="{ left: actualX + '%' }"
           />
-        </svg>
+        </div>
       </div>
     </div>
   </div>
@@ -141,30 +134,35 @@ const actualX = computed(() => {
   display: inline;
   font-size: 12px;
 }
-.signal-svg {
-  display: block;
-  width: 100%;
-  height: 12px;
+.signal-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: #e7eaf6;
+  overflow: visible;
 }
-.track {
-  fill: #e7eaf6;
+.signal-bar {
+  height: 100%;
+  border-radius: 999px;
 }
-.bar.primary {
-  fill: var(--action);
+.signal-bar.primary {
+  background: var(--action);
 }
-.bar.danger {
-  fill: #c9304d;
+.signal-bar.danger {
+  background: #c9304d;
 }
-.bar.muted {
-  fill: #8c96b8;
+.signal-bar.muted {
+  background: #8c96b8;
 }
-.bar.reference {
-  fill: #207d57;
+.signal-bar.reference {
+  background: #207d57;
 }
 .actual-marker {
-  stroke: #151d4a;
-  stroke-width: 0.7;
-  stroke-dasharray: 1.5 1.5;
-  opacity: 0.5;
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 0;
+  border-left: 1.5px dashed rgba(21, 29, 74, .55);
+  pointer-events: none;
 }
 </style>

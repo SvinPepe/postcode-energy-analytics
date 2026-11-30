@@ -221,7 +221,29 @@ function expired() {
 function updatePhoneTicket() {
   phoneTicket.value = location.hash.slice(1)
 }
+/** Blocks wheel scroll-chaining to the background page whenever a modal overlay is open. */
+function guardModalWheel(event) {
+  if (!document.querySelector('.p-overlay-mask')) return
+  let node = event.target instanceof Element ? event.target : null
+  while (node && node !== document.body) {
+    if (node.classList?.contains('p-overlay-mask')) break
+    const style = getComputedStyle(node)
+    const canScrollY =
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      node.scrollHeight > node.clientHeight
+    if (canScrollY) {
+      const atTop = node.scrollTop <= 0 && event.deltaY < 0
+      const atBottom =
+        node.scrollTop + node.clientHeight >= node.scrollHeight - 1 &&
+        event.deltaY > 0
+      if (!atTop && !atBottom) return
+    }
+    node = node.parentElement
+  }
+  event.preventDefault()
+}
 onMounted(async () => {
+  window.addEventListener('wheel', guardModalWheel, { passive: false })
   if (phoneCapture) {
     window.addEventListener('hashchange', updatePhoneTicket)
     updatePhoneTicket()
@@ -238,6 +260,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  window.removeEventListener('wheel', guardModalWheel)
   window.removeEventListener('hashchange', updatePhoneTicket)
   window.removeEventListener('session-expired', expired)
 })

@@ -57,9 +57,21 @@
 
 * { box-sizing: border-box; }
 
-html,
-body {
-  overflow-x: clip;
+html {
+  scrollbar-gutter: stable;
+  background: var(--canvas);
+}
+
+html:has(.p-overlay-mask),
+html:has(.p-overlay-mask) body,
+body.p-overflow-hidden {
+  overflow: hidden !important;
+  padding-right: 0 !important;
+}
+
+.p-overlay-mask {
+  overscroll-behavior: contain;
+  width: 100vw !important;
 }
 
 body {
@@ -172,6 +184,7 @@ code { overflow-wrap: anywhere; }
   max-width: var(--shell-width);
   margin: auto;
   padding: 28px 28px 64px;
+  overflow-x: clip;
 }
 
 .app-shell {
@@ -430,6 +443,14 @@ td { font-size: 14px; overflow-wrap: break-word; }
 }
 .app-drawer .p-drawer-content {
   overflow-x: hidden;
+}
+.plan-dialog .p-dialog-content {
+  overflow: visible;
+}
+@media (max-height: 540px) {
+  .plan-dialog .p-dialog-content {
+    overflow-y: auto;
+  }
 }
 .mobile-drawer-role {
   margin-bottom: 12px;

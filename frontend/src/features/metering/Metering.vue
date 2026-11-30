@@ -23,12 +23,14 @@ import {
   shiftPeriod,
 } from '../../api'
 import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
+import AppIcon from '../../components/AppIcon.vue'
 
 const PhotoReading = defineAsyncComponent(() => import('./PhotoReading.vue'))
 const props = defineProps(['branch', 'role'])
 const toast = useToast()
 const url = branchPath(props.branch)
 const period = ref('2026-10')
+const chartAnchorPeriod = ref('2026-10')
 const resources = ref([])
 const resource = ref('')
 const usage = ref([])
@@ -143,7 +145,12 @@ async function load() {
   try {
     const previous = prevPeriod(requestedPeriod)
     const periods = previous ? [previous, requestedPeriod] : [requestedPeriod]
-    const fromPeriod = shiftPeriod(requestedPeriod, -11) || previous || requestedPeriod
+    const anchorMin = shiftPeriod(chartAnchorPeriod.value, -11) || ''
+    if (requestedPeriod > chartAnchorPeriod.value || (anchorMin && requestedPeriod < anchorMin)) {
+      chartAnchorPeriod.value = requestedPeriod
+    }
+    const toPeriod = chartAnchorPeriod.value
+    const fromPeriod = shiftPeriod(toPeriod, -11) || previous || toPeriod
     const [result, hist] = await Promise.all([
       Promise.all(periods.map((p) => api(url + '/calculation' + periodQuery(p, requestedResource)))),
       api(
@@ -153,7 +160,7 @@ async function load() {
           '&from=' +
           encodeURIComponent(fromPeriod) +
           '&to=' +
-          encodeURIComponent(requestedPeriod),
+          encodeURIComponent(toPeriod),
       ).catch(() => []),
     ])
     if (id !== request) return
@@ -187,6 +194,11 @@ function selectPeriod(nextPeriod) {
   if (!nextPeriod || nextPeriod === period.value) return
   period.value = nextPeriod
   changePeriod()
+}
+
+function stepPeriod(delta) {
+  const next = shiftPeriod(period.value, delta)
+  if (next) selectPeriod(next)
 }
 
 function changePeriod() {
@@ -353,10 +365,36 @@ function download() {
           @change="load"
         />
       </label>
-      <label>
-        Расчётный месяц
-        <input v-model="period" type="month" :disabled="!resources.length || busy" @change="changePeriod" />
-      </label>
+      <div class="period-field">
+        <label for="metering-period-input">Расчётный месяц</label>
+        <div class="period-stepper">
+          <button
+            type="button"
+            class="quiet-button step-btn"
+            aria-label="Предыдущий месяц"
+            :disabled="!resources.length || busy"
+            @click="stepPeriod(-1)"
+          >
+            <AppIcon name="arrowLeft" :size="15" />
+          </button>
+          <input
+            id="metering-period-input"
+            v-model="period"
+            type="month"
+            :disabled="!resources.length || busy"
+            @change="changePeriod"
+          />
+          <button
+            type="button"
+            class="quiet-button step-btn"
+            aria-label="Следующий месяц"
+            :disabled="!resources.length || busy"
+            @click="stepPeriod(1)"
+          >
+            <AppIcon name="arrowRight" :size="15" />
+          </button>
+        </div>
+      </div>
       <div v-if="current" class="filter-status-box">
         <small>Статус расчёта</small>
         <Tag
@@ -612,11 +650,11 @@ function download() {
         <div v-for="contribution in item.meters" :key="contribution.meter_id" class="meter-breakdown">
           <strong>{{ contribution.meter_id }}</strong>
           <p v-for="reading in contribution.readings" :key="reading.reading_date">
-            {{ reading.reading_date }} · {{ number(reading.value) }} {{ unit }}
+            {{ reading.reading_date }} · {{ number(reading.value, 6) }} {{ unit }}
           </p>
           <p v-for="change in contribution.counter_events" :key="change.event_date">
-            {{ eventNames[change.kind] }} · {{ change.event_date }} · закрывающее {{ number(change.previous_final) }} →
-            начальное {{ number(change.new_initial) }} {{ unit }}
+            {{ eventNames[change.kind] }} · {{ change.event_date }} · закрывающее {{ number(change.previous_final, 6) }} →
+            начальное {{ number(change.new_initial, 6) }} {{ unit }}
           </p>
           <p v-for="tariff in contribution.tariffs" :key="tariff.tariff_id">
             {{ money(tariff.rate_rub_per_unit) }}/{{ unit }} · {{ tariff.valid_from }} — {{ tariff.valid_until }} (до)
@@ -636,12 +674,30 @@ function download() {
 <style scoped>
 .metering-filter-grid {
   display: grid;
-  grid-template-columns: minmax(220px, 1.3fr) minmax(170px, 1fr) auto;
+  grid-template-columns: minmax(210px, 1.2fr) minmax(240px, 1fr) auto;
   align-items: end;
   gap: 14px 18px;
 }
 .metering-filter-grid label {
   margin: 0;
+}
+.period-field {
+  display: grid;
+  gap: 6px;
+}
+.period-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.period-stepper input {
+  flex: 1 1 auto;
+  min-width: 140px;
+}
+.step-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 11px;
 }
 .filter-status-box {
   display: grid;

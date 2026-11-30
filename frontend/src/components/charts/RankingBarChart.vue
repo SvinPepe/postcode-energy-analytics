@@ -28,13 +28,13 @@ const maxVal = computed(() => {
 function formatValue(val) {
   return props.valueKind === 'money'
     ? money(val)
-    : `${number(val)}${props.unit ? ' ' + props.unit : ''}`
+    : `${number(val, 2)}${props.unit ? ' ' + props.unit : ''}`
 }
 
 function widthPct(val) {
   const numeric = Math.max(0, Number(val))
   if (!numeric) return 0
-  return Math.max(3, Math.round((numeric / maxVal.value) * 1000) / 10)
+  return Math.max(2.5, Math.round((numeric / maxVal.value) * 1000) / 10)
 }
 </script>
 
@@ -62,19 +62,12 @@ function widthPct(val) {
           <span class="hbar-label">{{ item.label }}</span>
           <span v-if="item.hint" class="hbar-hint">{{ item.hint }}</span>
         </div>
-        <div class="hbar-track-wrap">
-          <svg class="hbar-svg" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-            <rect x="0" y="0" width="100" height="10" rx="5" class="hbar-bg" />
-            <rect
-              x="0"
-              y="0"
-              :width="widthPct(item.value)"
-              height="10"
-              rx="5"
-              class="hbar-fill"
-              :class="{ warn: item.tone === 'warning', danger: item.tone === 'danger' }"
-            />
-          </svg>
+        <div class="hbar-track" aria-hidden="true">
+          <div
+            class="hbar-fill"
+            :class="{ warn: item.tone === 'warning', danger: item.tone === 'danger' }"
+            :style="{ width: widthPct(item.value) + '%' }"
+          />
         </div>
         <strong class="hbar-val">{{ formatValue(item.value) }}</strong>
       </button>
@@ -91,7 +84,7 @@ function widthPct(val) {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px 16px;
 }
 .chart-head h3 {
@@ -103,7 +96,7 @@ function widthPct(val) {
 }
 .hbar-row {
   display: grid;
-  grid-template-columns: minmax(160px, 1.35fr) minmax(120px, 2fr) auto;
+  grid-template-columns: minmax(170px, 1.3fr) minmax(120px, 2fr) auto;
   align-items: center;
   gap: 10px 14px;
   width: 100%;
@@ -114,7 +107,7 @@ function widthPct(val) {
   color: var(--ink);
   cursor: pointer;
   text-align: start;
-  transition: border-color .15s ease, background .15s ease, transform .12s ease;
+  transition: border-color .15s ease, background .15s ease;
 }
 .hbar-row:hover {
   border-color: #93a9ff;
@@ -157,28 +150,28 @@ function widthPct(val) {
   font-size: 11.5px;
   color: var(--muted);
 }
-.hbar-track-wrap {
-  min-width: 0;
-}
-.hbar-svg {
-  display: block;
-  width: 100%;
-  height: 10px;
-}
-.hbar-bg {
-  fill: var(--surface-soft);
+.hbar-track {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
 }
 .hbar-fill {
-  fill: var(--action);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--action);
   transition: width .25s ease;
 }
 .hbar-fill.warn {
-  fill: #e08200;
+  background: #e08200;
 }
 .hbar-fill.danger {
-  fill: #c9304d;
+  background: #c9304d;
 }
 .hbar-val {
+  min-width: 88px;
+  text-align: end;
   font-size: 13.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -190,7 +183,7 @@ function widthPct(val) {
     grid-template-columns: 1fr auto;
     gap: 6px 10px;
   }
-  .hbar-track-wrap {
+  .hbar-track {
     grid-column: 1 / -1;
     order: 3;
   }

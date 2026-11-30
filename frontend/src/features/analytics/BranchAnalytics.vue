@@ -15,6 +15,7 @@ import {
   resourceTitle,
   money,
   number,
+  formatTextNumbers,
   noMetersMessage,
 } from '../../api'
 import SignalComparisonChart from '../../components/charts/SignalComparisonChart.vue'
@@ -260,7 +261,7 @@ async function request(card) {
 
       <p v-if="card.possible_effect" class="notice">
         Возможный эффект: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
-        {{ card.possible_effect.assumption }}
+        {{ formatTextNumbers(card.possible_effect.assumption) }}
       </p>
 
       <div class="alert-actions">

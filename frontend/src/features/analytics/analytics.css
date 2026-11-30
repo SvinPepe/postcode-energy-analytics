@@ -95,9 +95,10 @@
   font-weight: 500;
   color: var(--muted);
 }
-.chart-metric-select {
-  min-width: 210px;
-  width: auto;
+.chart-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .ranking-panel {
   padding: 0;

@@ -149,12 +149,19 @@ export function setCatalog(catalog) {
   for (const r of catalog?.resources || []) resourceNames[r.resource_id] = r.name
 }
 
-export const number = (value) =>
+/** Formats a numeric value in Russian locale with up to maxDigits fractional digits (default 2). */
+export const number = (value, maxDigits = 2) =>
   value == null
     ? 'Нет данных'
-    : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 }).format(
+    : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: maxDigits }).format(
         Number(value),
       )
+
+/** Rounds long decimal literals (>=3 fractional digits) embedded in backend prose to 2 decimals. */
+export const formatTextNumbers = (text) =>
+  typeof text === 'string'
+    ? text.replace(/\b\d+\.\d{3,}\b/g, (match) => number(match, 2))
+    : text
 
 export const money = (value) =>
   value == null
