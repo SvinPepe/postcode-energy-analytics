@@ -333,5 +333,8 @@ func bootstrap(ctx context.Context, client db.Client, seed []byte, archive fsio.
 			return err
 		}
 	}
+	if err := seedRegionalDemoManagers(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
