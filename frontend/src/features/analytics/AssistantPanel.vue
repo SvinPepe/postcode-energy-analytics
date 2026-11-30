@@ -564,6 +564,7 @@ function open(section, branch, sourceContext) {
               :options="models"
               optionLabel="name"
               optionValue="id"
+              appendTo="self"
               :disabled="busy || loading"
               aria-label="Модель помощника"
               class="model-select"
