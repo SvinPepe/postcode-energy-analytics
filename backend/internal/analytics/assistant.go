@@ -9,6 +9,11 @@ import (
 
 const llmDailyLimit = 100
 
+// ReserveLLMAttempt shares the daily budget with the scoped assistant tool loop.
+func ReserveLLMAttempt(ctx context.Context, db *sql.DB) (bool, error) {
+	return reserveLLMAttempt(ctx, db)
+}
+
 type Recommendation struct {
 	Answer string `json:"answer"`
 	Source string `json:"source"`

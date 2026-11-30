@@ -28,7 +28,7 @@ func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
 	mux.HandleFunc("POST "+root+"/branches/{branch}/alerts/recommendation", s.protect(registry.Explain, s.recommendation))
 }
 
-func (s Server) recommendation(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+func (s Server) recommendation(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
 	var input *struct {
 		Question json.RawMessage `json:"question"`
 	}
@@ -52,5 +52,10 @@ func (s Server) recommendation(ctx context.Context, _ registry.Actor, r *http.Re
 	if len(cards) == 0 {
 		return nil, sql.ErrNoRows
 	}
-	return s.Assistant.Recommend(ctx, cards[0], strings.TrimSpace(question)), nil
+	reply := s.Assistant.Recommend(ctx, cards[0], strings.TrimSpace(question))
+	fresh, err := s.Registry.Actor(ctx, actor.UserID)
+	if err != nil || !fresh.Allows(registry.Explain, r.PathValue("branch")) {
+		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
+	}
+	return reply, nil
 }

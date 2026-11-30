@@ -9,6 +9,82 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /assistant/models:
+    get:
+      operationId: assistantModels
+      summary: Доступные модели без ключей и адресов провайдеров
+      responses:
+        "200":
+          description: Локальный режим и настроенные оператором модели
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, remote]
+                  additionalProperties: false
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    remote: { type: boolean }
+        "401": { $ref: "#/components/responses/Error401" }
+  /branches/{branch}/assistant:
+    post:
+      operationId: assistantAsk
+      summary: Проверить факты выбранного отделения через ограниченные инструменты
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema: { type: string }
+        - name: resource_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question, model]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 1200 }
+                model: { type: string, maxLength: 60 }
+      responses:
+        "200":
+          description: Ответ и проверяемые серверные источники; данные не изменяются
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [answer, mode, sources, notice, request_id]
+                properties:
+                  answer: { type: string }
+                  mode: { type: string, enum: [local, llm] }
+                  notice: { type: string }
+                  request_id: { type: string, format: uuid }
+                  sources:
+                    type: array
+                    maxItems: 3
+                    items:
+                      type: object
+                      required: [id, title, data]
+                      additionalProperties: false
+                      properties:
+                        id: { type: string, enum: [calculation, alerts, works] }
+                        title: { type: string }
+                        data: { description: "Результат инструмента: расчёт, массив отклонений или сводка работ" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
   /login:
     post:
       operationId: login

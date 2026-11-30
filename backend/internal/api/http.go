@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/assistant"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
@@ -38,6 +39,7 @@ type Server struct {
 	Insights  analytics.Reader
 	Overview  analytics.OverviewReader
 	Assistant analytics.Assistant
+	Copilot   assistant.Service
 	Works     operations.Manager
 	Demo      Resetter
 }
@@ -208,6 +210,7 @@ func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.
 
 func (s Server) Routes(mux *http.ServeMux) {
 	s.planningRoutes(mux)
+	s.assistantRoutes(mux)
 	const root = "/api/v1"
 	const branch = root + "/branches/{branch}"
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

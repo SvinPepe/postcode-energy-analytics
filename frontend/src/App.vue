@@ -7,6 +7,7 @@ import Registry from './features/registry/Registry.vue'
 import Metering from './features/metering/Metering.vue'
 import PhoneCapture from './features/metering/PhoneCapture.vue'
 import Analytics from './features/analytics/Analytics.vue'
+import Assistant from './features/analytics/Assistant.vue'
 import Operations from './features/operations/Operations.vue'
 import Admin from './features/admin/Admin.vue'
 import SectionIcon from './SectionIcon.vue'
@@ -47,6 +48,11 @@ const login = ref('manager'),
   password = ref(''),
   error = ref(''),
   busy = ref(false)
+const plannedDraft = ref(null)
+function preparePlan(draft) {
+  plannedDraft.value = draft
+  openSection(worksSection, draft.branch_id)
+}
 
 const subtitle = computed(() => {
   if (section.value === adminSection) return ''
@@ -127,6 +133,7 @@ async function enter() {
   }
 }
 function logout() {
+  plannedDraft.value = null
   sessionStorage.removeItem('energy.token')
   account.value = null
   branches.value = []
@@ -246,6 +253,7 @@ onUnmounted(() => {
           </select>
         </label>
       </div>
+      <Assistant :key="account.user_id" :branches="branches" :branch="selected" :catalog="catalog" :role="account.role" @plan="preparePlan" @open="openSection" />
       <Admin
         v-if="section === adminSection && account.can_administer"
         :branches="branches"
@@ -271,6 +279,8 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :draft="plannedDraft"
+        @draft-used="plannedDraft = null"
         :catalog="catalog"
         :initial-branch="registryBranch"
         :can-administer="account.can_administer"

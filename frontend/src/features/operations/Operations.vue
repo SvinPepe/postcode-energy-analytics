@@ -3,7 +3,8 @@ import { ref, computed, onMounted, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import { api, branchPath, number } from "../../api";
-const props = defineProps(["branch", "branches", "role", "catalog"]);
+const props = defineProps(["branch", "branches", "role", "catalog", "draft"]);
+const emit = defineEmits(["draft-used"]);
 const works = ref([]),
   reminders = ref([]),
   contractors = ref([]),
@@ -191,7 +192,24 @@ async function create() {
     showPlan.value = false;
   });
 }
-onMounted(() => run(async () => {}));
+function applyDraft(draft) {
+  if (!draft || !canPlan.value) return;
+  scope.value = draft.branch_id;
+  plan.value = {
+    title: draft.title,
+    work_type: draft.work_type,
+    assignee: "",
+    due_date: "",
+    contractor_id: "",
+  };
+  showPlan.value = true;
+  emit("draft-used");
+}
+watch(() => props.draft, applyDraft);
+onMounted(() => {
+  applyDraft(props.draft);
+  run(async () => {});
+});
 </script>
 <template>
   <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>

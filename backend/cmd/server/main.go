@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/api"
+	"postcode.energy/backend/internal/assistant"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/migrate"
 	"postcode.energy/backend/internal/operations"
@@ -102,10 +103,15 @@ func run() error {
 	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}}
 	overview := analytics.OverviewService{DB: pool, Directory: reg, Usage: usage, Insights: insights}
 	works := operations.Service{DB: pool, Insights: insights}
+	copilot, err := assistant.FromEnv(func(ctx context.Context) (bool, error) { return analytics.ReserveLLMAttempt(ctx, pool) })
+	if err != nil {
+		return err
+	}
 	server := api.Server{
 		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 		Assistant: analytics.NewYandexAssistant(pool, os.Getenv("YANDEX_API_KEY"), os.Getenv("YANDEX_FOLDER_ID")),
+		Copilot:   copilot,
 	}
 
 	mux := http.NewServeMux()
