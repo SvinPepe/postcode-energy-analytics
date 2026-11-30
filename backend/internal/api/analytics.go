@@ -22,7 +22,7 @@ func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
 			q := r.URL.Query()
 			return s.Network.Network(ctx, actor.BranchIDs, analytics.NetworkQuery{
 				Period: q.Get("period"), RegionID: q.Get("region_id"), CityID: q.Get("city_id"),
-				Kind: q.Get("kind"), ResourceID: q.Get("resource_id"),
+				Kind: q.Get("kind"), ResourceID: q.Get("resource_id"), Level: q.Get("level"),
 			})
 		}))
 	}

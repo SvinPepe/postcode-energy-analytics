@@ -392,6 +392,7 @@ async function request(card) {
 .recommendation-markdown :deep(h2),
 .recommendation-markdown :deep(h3) {
   font-size: 1.05em;
+  margin: 14px 0 6px;
 }
 .recommendation-markdown :deep(ul),
 .recommendation-markdown :deep(ol) {
@@ -402,5 +403,37 @@ async function request(card) {
   display: block;
   max-width: 100%;
   overflow-x: auto;
+}
+.recommendation-markdown :deep(table) {
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.recommendation-markdown :deep(th) {
+  background: var(--surface);
+  font-weight: 650;
+}
+.recommendation-markdown :deep(th),
+.recommendation-markdown :deep(td) {
+  padding: 6px 10px;
+  border: 1px solid var(--stroke);
+  text-align: left;
+  vertical-align: top;
+}
+.recommendation-markdown :deep(pre) {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.recommendation-markdown :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
+  color: var(--muted);
 }
 </style>

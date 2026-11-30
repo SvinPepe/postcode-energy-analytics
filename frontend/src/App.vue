@@ -36,23 +36,21 @@ const roleSections = {
   branch_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
   regional_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
   city_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection, worksSection],
-  federal_manager: [networkSection, 'Реестр'],
+  federal_manager: [networkSection, 'Реестр', 'Учёт', analyticsSection],
   operations: ['Реестр', 'Учёт', worksSection],
   admin: ['Реестр', 'Учёт', worksSection],
 }
-const demoAccounts = [
+const networkDemoAccounts = [
   { login: 'network-federal', label: 'Федеральный менеджер' },
-  { login: 'network-regional', label: 'Региональный менеджер · Свердловская область' },
-  { login: 'network-city', label: 'Городской менеджер · Екатеринбург' },
+  { login: 'network-regional', label: 'Региональный · Свердловская область' },
+  { login: 'network-city', label: 'Городской · Екатеринбург' },
   { login: 'network-facility', label: 'Ответственный · сортировочный центр' },
   { login: 'network-operations', label: 'Эксплуатация · Свердловская область' },
-  { login: 'manager', label: 'Менеджер · Москва' },
+]
+const otherDemoAccounts = [
   { login: 'manager-23', label: 'Менеджер · Краснодар (23)' },
   { login: 'manager-24', label: 'Менеджер · Красноярск (24)' },
   { login: 'manager-47', label: 'Менеджер · Ленобласть (47)' },
-  { login: 'employee', label: 'Сотрудник ОПС Б' },
-  { login: 'head', label: 'Руководитель ОПС А' },
-  { login: 'operations', label: 'Эксплуатация' },
   { login: 'admin', label: 'Администратор' },
 ]
 
@@ -90,7 +88,7 @@ const activeBranch = computed(() =>
 const branchOptions = computed(() =>
   branches.value.map((b) => ({
     ...b,
-    optionLabel: `${b.name} (${b.branch_id})`,
+    optionLabel: `${b.name} (${b.branch_id})${b.address ? ` · ${b.address}` : ''}`,
   })),
 )
 
@@ -345,10 +343,24 @@ onUnmounted(() => {
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
       <Button class="login-submit" type="submit" label="Войти" :loading="busy" />
       <div class="login-demo">
-        <div class="login-demo-title">Быстрый вход по демо-роли</div>
-        <div class="demo-roles" role="group" aria-label="Демо-роли">
+        <div class="login-demo-title">Сетевой обзор (281 объект)</div>
+        <div class="demo-roles" role="group" aria-label="Сетевые демо-роли">
           <button
-            v-for="demo in demoAccounts"
+            v-for="demo in networkDemoAccounts"
+            :key="demo.login"
+            type="button"
+            class="demo-role-chip"
+            :class="{ active: login === demo.login }"
+            :disabled="busy"
+            @click="quickLogin(demo.login)"
+          >
+            {{ demo.label }}
+          </button>
+        </div>
+        <div class="login-demo-title login-demo-subtitle">Регионы и администрирование</div>
+        <div class="demo-roles" role="group" aria-label="Региональные и системные роли">
+          <button
+            v-for="demo in otherDemoAccounts"
             :key="demo.login"
             type="button"
             class="demo-role-chip"
@@ -476,6 +488,7 @@ onUnmounted(() => {
           :account="account"
           :branch="activeBranch"
           :catalog="catalog"
+          @context="setAssistantContext"
           @open-branch="openRegistryCard"
           @metering="openNetworkMetering"
           @works="openBranchWorks"

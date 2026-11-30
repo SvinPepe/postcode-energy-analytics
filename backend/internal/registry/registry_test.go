@@ -88,9 +88,9 @@ func TestStoreActorAndBranches(t *testing.T) {
 
 	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
 		WithArgs("77", "", "branch-a", "branch-b").
-		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name"}).
-			AddRow("branch-a", "Отделение А", "77", "120", "", "", "").
-			AddRow("branch-b", "Отделение Б", "77", "150", "", "", ""))
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name", "address"}).
+			AddRow("branch-a", "Отделение А", "77", "120", "", "", "", "").
+			AddRow("branch-b", "Отделение Б", "77", "150", "", "", "", ""))
 
 	branches, err := s.Branches(ctx, []string{"branch-a", "branch-b"}, BranchFilter{RegionID: "77"})
 	if err != nil || len(branches) != 2 || branches[1].Area != "150" {
@@ -99,11 +99,11 @@ func TestStoreActorAndBranches(t *testing.T) {
 
 	mock.ExpectQuery("SELECT b.branch_id,b.name,b.region_id,b.area_m2::text").
 		WithArgs("47", "district", "branch-a", "OPS-47-005").
-		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name"}).
-			AddRow("OPS-47-005", "ОПС Тосно · 05", "47", "150", "Ленинградская область", "district", "Районное"))
+		WillReturnRows(sqlmock.NewRows([]string{"branch_id", "name", "region_id", "area_m2", "region_name", "type_id", "type_name", "address"}).
+			AddRow("OPS-47-005", "ОПС Тосно · 05", "47", "150", "Ленинградская область", "district", "Районное", "Тосно, Демо-проезд, дом 105"))
 
 	filtered, err := s.Branches(ctx, []string{"branch-a", "OPS-47-005"}, BranchFilter{RegionID: "47", TypeID: "district"})
-	if err != nil || len(filtered) != 1 || filtered[0].ID != "OPS-47-005" || filtered[0].TypeName != "Районное" {
+	if err != nil || len(filtered) != 1 || filtered[0].ID != "OPS-47-005" || filtered[0].TypeName != "Районное" || filtered[0].Address == "" {
 		t.Fatalf("filtered Branches = %+v, %v", filtered, err)
 	}
 

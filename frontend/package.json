@@ -7,11 +7,11 @@
     "build": "vite build",
     "check:contracts": "node ../contracts/check.mjs",
     "test:api": "node ../contracts/smoke.mjs",
-    "test:unit": "node --test src/api.test.js src/features/analytics/assistantMarkdown.test.js"
+    "test:unit": "node --test src/api.test.js src/tableUtils.test.js src/features/analytics/assistantMarkdown.test.js src/features/network/networkGeo.test.js"
   },
   "dependencies": {
     "@primeuix/themes": "^1.2.0",
-    "d3-geo": "3.1.1",
+    "leaflet": "^1.9.4",
     "markdown-it": "15.0.3",
     "primevue": "^4.3.0",
     "qrcode": "1.5.4",

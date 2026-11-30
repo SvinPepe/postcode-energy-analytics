@@ -14,6 +14,7 @@ import Tag from "primevue/tag";
 import Textarea from "primevue/textarea";
 import { useToast } from "primevue/usetoast";
 import { api, branchPath, number } from "../../api";
+import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from "../../tableUtils";
 
 const props = defineProps([
   "branch",
@@ -74,6 +75,7 @@ const scopeOptions = computed(() => [
 const statusOptions = computed(() => [
   { value: "__all__", label: "Все статусы" },
   { value: "overdue", label: "Просроченные" },
+  { value: "active", label: "Активные (в работе и ожидают)" },
   ...Object.entries(names).map(([value, label]) => ({ value, label })),
 ]);
 const scopeSelect = computed({
@@ -170,33 +172,134 @@ const canPlan = computed(() =>
 );
 const branchName = (id) =>
   props.branches?.find((b) => b.branch_id === id)?.name || id;
-const filtered = computed(() =>
-  works.value.filter(
+const branchAddress = (id) =>
+  props.branches?.find((b) => b.branch_id === id)?.address || "";
+const workTypeName = (code) =>
+  workTypeOptions.value.find((t) => t.work_type === code)?.name || "";
+const contractorName = (id) =>
+  contractors.value.find((c) => c.contractor_id === id)?.name || "";
+
+const baseWorks = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  return works.value.filter(
     (w) =>
       (!scope.value || w.branch_id === scope.value) &&
-      (!status.value ||
-        (status.value === "overdue"
-          ? overdue(w)
-          : w.status === status.value)) &&
-      (!query.value ||
-        `${w.title || "Проверка расхода"} ${branchName(w.branch_id)} ${w.assignee || ""}`
+      (!term ||
+        `${w.title || "Проверка расхода"} ${branchName(w.branch_id)} ${branchAddress(w.branch_id)} ${w.assignee || ""} ${contractorName(w.contractor_id)} ${workTypeName(w.work_type)}`
           .toLowerCase()
-          .includes(query.value.toLowerCase())),
+          .includes(term)),
+  );
+});
+
+const statusPills = computed(() => {
+  const list = baseWorks.value;
+  return [
+    { value: "", label: "Все", count: list.length },
+    { value: "overdue", label: "Просроченные", count: list.filter(overdue).length, tone: "danger" },
+    { value: "active", label: "Активные", count: list.filter((w) => !["completed", "cancelled"].includes(w.status)).length },
+    { value: "requested", label: "Ожидают", count: list.filter((w) => w.status === "requested").length },
+    { value: "assigned", label: "Назначенные", count: list.filter((w) => w.status === "assigned").length },
+    { value: "in_progress", label: "В работе", count: list.filter((w) => w.status === "in_progress").length },
+    { value: "completed", label: "Завершённые", count: list.filter((w) => w.status === "completed").length },
+  ];
+});
+
+const filtered = computed(() =>
+  baseWorks.value.filter(
+    (w) =>
+      !status.value ||
+      (status.value === "overdue"
+        ? overdue(w)
+        : status.value === "active"
+          ? !["completed", "cancelled"].includes(w.status)
+          : w.status === status.value),
   ),
 );
+
+const sortKey = ref("urgency");
+const sortDir = ref("asc");
 const page = ref(1);
+const pageSize = 15;
+
+const statusOrder = { in_progress: 0, assigned: 1, requested: 2, completed: 3, cancelled: 4 };
+function urgencyBucket(w) {
+  if (overdue(w)) return 0;
+  if (!["completed", "cancelled"].includes(w.status)) return 1;
+  return w.status === "completed" ? 2 : 3;
+}
+
+const sortedJournal = computed(() => {
+  const key = sortKey.value;
+  const dir = sortDir.value === "asc" ? 1 : -1;
+  return [...filtered.value].sort((a, b) => {
+    if (key === "urgency") {
+      const ba = urgencyBucket(a);
+      const bb = urgencyBucket(b);
+      if (ba !== bb) return ba - bb;
+      const da = a.due_date || "9999-12-31";
+      const db = b.due_date || "9999-12-31";
+      if (da !== db) return ba >= 2 ? db.localeCompare(da) : da.localeCompare(db);
+      return (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || branchName(a.branch_id).localeCompare(branchName(b.branch_id), "ru");
+    }
+    if (key === "title") {
+      return (a.title || "Проверка расхода").localeCompare(b.title || "Проверка расхода", "ru") * dir;
+    }
+    if (key === "branch") {
+      return branchName(a.branch_id).localeCompare(branchName(b.branch_id), "ru") * dir;
+    }
+    if (key === "assignee") {
+      const aa = a.assignee || contractorName(a.contractor_id) || "яяя";
+      const ab = b.assignee || contractorName(b.contractor_id) || "яяя";
+      return aa.localeCompare(ab, "ru") * dir;
+    }
+    if (key === "status") {
+      return ((statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9)) * dir || (a.due_date || "").localeCompare(b.due_date || "");
+    }
+    if (key === "due_date") {
+      if (!a.due_date || !b.due_date) return (!a.due_date ? 1 : 0) - (!b.due_date ? 1 : 0);
+      return a.due_date.localeCompare(b.due_date) * dir;
+    }
+    return 0;
+  });
+});
+
 const pageCount = computed(() =>
-  Math.max(1, Math.ceil(filtered.value.length / 30)),
+  Math.max(1, Math.ceil(sortedJournal.value.length / pageSize)),
 );
 const pageWorks = computed(() =>
-  filtered.value.slice((page.value - 1) * 30, page.value * 30),
+  sortedJournal.value.slice((page.value - 1) * pageSize, page.value * pageSize),
 );
+const pageRangeText = computed(() => {
+  if (!sortedJournal.value.length) return "0 из 0";
+  const start = (page.value - 1) * pageSize + 1;
+  const end = Math.min(page.value * pageSize, sortedJournal.value.length);
+  return `${start}–${end} из ${sortedJournal.value.length}`;
+});
+const visiblePages = computed(() => buildVisiblePages(page.value, pageCount.value));
+
+function toggleSort(key) {
+  const next = nextSortState(sortKey.value, sortDir.value, key, ["title", "branch", "assignee", "status", "due_date"]);
+  sortKey.value = next.key;
+  sortDir.value = next.dir;
+  page.value = 1;
+}
+function resetSort() {
+  sortKey.value = "urgency";
+  sortDir.value = "asc";
+  page.value = 1;
+}
+const ariaSortFor = (key) => ariaSortState(sortKey.value, sortDir.value, key);
+const sortGlyph = (key) => sortGlyphFor(sortKey.value, sortDir.value, key);
+
 const filteredReminders = computed(() => {
   const ids = new Set(filtered.value.map((w) => w.work_id));
   return reminders.value.filter((r) => ids.has(r.work_id));
 });
-watch([scope, status, query], () => {
+watch([scope, status, query, sortKey, sortDir], () => {
   page.value = 1;
+});
+watch(pageCount, (next) => {
+  if (page.value > next) page.value = next;
 });
 const scopeKey = "energy.operations.scope." + props.scopeId;
 if (props.scopeId) {
@@ -398,30 +501,33 @@ onUnmounted(() =>
 
   <section class="panel ops-controls">
     <div class="ops-filter-grid">
-      <label>
-        Область просмотра
+      <div class="filter-field">
+        <span class="filter-label">Область просмотра</span>
         <Select
           v-model="scopeSelect"
           :options="scopeOptions"
           optionLabel="name"
           optionValue="branch_id"
           filter
-          filterPlaceholder="Найти отделение"
+          :filterFields="['name', 'branch_id', 'address']"
+          filterPlaceholder="Найти отделение или адрес"
+          aria-label="Область просмотра"
           @change="selected = null; plan.contractor_id = ''"
         />
-      </label>
-      <label>
-        Статус
+      </div>
+      <div class="filter-field">
+        <span class="filter-label">Статус</span>
         <Select
           v-model="statusSelect"
           :options="statusOptions"
           optionLabel="label"
           optionValue="value"
+          aria-label="Статус"
         />
-      </label>
+      </div>
       <label>
         Поиск
-        <InputText v-model="query" placeholder="Работа, отделение, исполнитель" />
+        <InputText v-model="query" placeholder="Работа, отделение, адрес, исполнитель" />
       </label>
       <div class="ops-toolbar-actions">
         <Button
@@ -470,39 +576,154 @@ onUnmounted(() =>
       </TabList>
       <TabPanels>
         <TabPanel value="journal" class="ops-tab-panel">
-          <p class="muted">{{ workCount(filtered.length) }}</p>
-          <p v-if="!filtered.length" class="muted">
+          <div class="journal-bar">
+            <div class="journal-chips" role="group" aria-label="Быстрый фильтр по статусам">
+              <button
+                v-for="pill in statusPills"
+                :key="pill.value || 'all'"
+                type="button"
+                class="journal-chip"
+                :class="{ active: status === pill.value, danger: pill.tone === 'danger' && pill.count > 0 }"
+                :aria-pressed="status === pill.value"
+                @click="status = pill.value"
+              >
+                <span>{{ pill.label }}</span>
+                <small>{{ pill.count }}</small>
+              </button>
+            </div>
+            <div class="journal-meta-actions">
+              <button
+                v-if="sortKey !== 'urgency'"
+                type="button"
+                class="quiet-button"
+                @click="resetSort"
+              >
+                Сортировать по срочности
+              </button>
+              <span class="muted">
+                {{ sortKey === 'urgency' ? 'Сначала просроченные и ближайшие' : 'Сортировка по столбцу' }}
+              </span>
+            </div>
+          </div>
+
+          <p v-if="!sortedJournal.length" class="muted">
             Работ по выбранным фильтрам нет. Измените отделение, статус или поиск.
           </p>
-          <div class="work-list">
-            <button
-              v-for="w in pageWorks"
-              :key="w.work_id"
-              type="button"
-              class="work-row"
-              @click="open(w)"
-            >
-              <div class="work-row-main">
-                <strong>{{ w.title || "Проверка расхода" }}</strong>
-                <small>
-                  {{ branchName(w.branch_id) }}
-                  <template v-if="w.assignee"> · {{ w.assignee }}</template>
-                </small>
-              </div>
-              <div class="work-row-meta">
-                <Tag :value="names[w.status]" :severity="statusSeverities[w.status] || 'info'" />
-                <Tag v-if="overdue(w)" value="Просрочено" severity="danger" />
-                <span class="work-date" :class="{ late: overdue(w) }">
-                  {{ dateLabel(w.due_date) }}
-                </span>
-              </div>
-            </button>
+          <div v-else class="ops-table-wrap" tabindex="0" aria-label="Журнал работ">
+            <table class="ops-table">
+              <thead>
+                <tr>
+                  <th scope="col" class="rank-col">#</th>
+                  <th scope="col" :aria-sort="ariaSortFor('title')">
+                    <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'title' }" @click="toggleSort('title')">
+                      <span>Работа</span>
+                      <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('title') }}</span>
+                    </button>
+                  </th>
+                  <th scope="col" :aria-sort="ariaSortFor('branch')">
+                    <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'branch' }" @click="toggleSort('branch')">
+                      <span>Отделение</span>
+                      <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('branch') }}</span>
+                    </button>
+                  </th>
+                  <th scope="col" :aria-sort="ariaSortFor('assignee')">
+                    <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'assignee' }" @click="toggleSort('assignee')">
+                      <span>Исполнитель</span>
+                      <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('assignee') }}</span>
+                    </button>
+                  </th>
+                  <th scope="col" :aria-sort="ariaSortFor('status')">
+                    <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'status' }" @click="toggleSort('status')">
+                      <span>Статус</span>
+                      <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('status') }}</span>
+                    </button>
+                  </th>
+                  <th scope="col" :aria-sort="ariaSortFor('due_date')">
+                    <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'due_date' }" @click="toggleSort('due_date')">
+                      <span>Срок</span>
+                      <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('due_date') }}</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(w, idx) in pageWorks"
+                  :key="w.work_id"
+                  class="ops-table-row"
+                  :class="{ selected: selected?.work_id === w.work_id, overdue: overdue(w) }"
+                  @click="open(w)"
+                >
+                  <td class="rank-col">{{ (page - 1) * pageSize + idx + 1 }}</td>
+                  <td class="ops-title-col">
+                    <button type="button" class="ops-link" @click.stop="open(w)">
+                      {{ w.title || "Проверка расхода" }}
+                    </button>
+                    <small v-if="workTypeName(w.work_type)" class="ops-sub">{{ workTypeName(w.work_type) }}</small>
+                  </td>
+                  <td class="ops-branch-col">
+                    <strong>{{ branchName(w.branch_id) }}</strong>
+                    <small v-if="branchAddress(w.branch_id)" class="ops-sub">{{ branchAddress(w.branch_id) }}</small>
+                  </td>
+                  <td class="ops-assignee-col">
+                    <span v-if="w.assignee || contractorName(w.contractor_id)">
+                      {{ w.assignee || contractorName(w.contractor_id) }}
+                    </span>
+                    <span v-else class="muted">Не назначен</span>
+                    <small v-if="w.assignee && contractorName(w.contractor_id)" class="ops-sub">
+                      {{ contractorName(w.contractor_id) }}
+                    </small>
+                  </td>
+                  <td>
+                    <div class="ops-status-tags">
+                      <Tag :value="names[w.status] || w.status" :severity="statusSeverities[w.status] || 'info'" />
+                      <Tag v-if="overdue(w)" value="Просрочено" severity="danger" />
+                    </div>
+                  </td>
+                  <td>
+                    <span class="work-date" :class="{ late: overdue(w) }">
+                      {{ dateLabel(w.due_date) }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <nav class="ops-pagination" aria-label="Страницы журнала" v-if="pageCount > 1">
-            <Button label="Назад" severity="secondary" outlined size="small" :disabled="page === 1" @click="page--" />
-            <span class="muted">Страница {{ page }} из {{ pageCount }}</span>
-            <Button label="Далее" severity="secondary" outlined size="small" :disabled="page === pageCount" @click="page++" />
-          </nav>
+
+          <div v-if="sortedJournal.length" class="ops-pagination">
+            <small class="muted">Показано {{ pageRangeText }}</small>
+            <div v-if="pageCount > 1" class="pagination-controls" role="navigation" aria-label="Страницы журнала">
+              <Button
+                label="Назад"
+                severity="secondary"
+                outlined
+                size="small"
+                :disabled="page <= 1"
+                @click="page = Math.max(1, page - 1)"
+              />
+              <template v-for="(item, idx) in visiblePages" :key="`${item}:${idx}`">
+                <span v-if="item === '...'" class="page-ellipsis" aria-hidden="true">…</span>
+                <button
+                  v-else
+                  type="button"
+                  class="page-num-btn"
+                  :class="{ active: item === page }"
+                  :aria-current="item === page ? 'page' : undefined"
+                  @click="page = item"
+                >
+                  {{ item }}
+                </button>
+              </template>
+              <Button
+                label="Вперёд"
+                severity="secondary"
+                outlined
+                size="small"
+                :disabled="page >= pageCount"
+                @click="page = Math.min(pageCount, page + 1)"
+              />
+            </div>
+          </div>
         </TabPanel>
 
         <TabPanel value="calendar" class="ops-tab-panel">
@@ -881,8 +1102,17 @@ onUnmounted(() =>
   align-items: end;
   gap: 12px 14px;
 }
-.ops-filter-grid label {
+.ops-filter-grid label,
+.filter-field {
+  display: grid;
+  gap: 6px;
   margin: 0;
+  min-width: 0;
+}
+.filter-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
 }
 .ops-filter-grid :deep(input) {
   width: 100%;
@@ -897,6 +1127,215 @@ onUnmounted(() =>
 }
 .ops-tab-panel {
   padding-top: 14px;
+}
+.journal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+.journal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.journal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .15s ease;
+}
+.journal-chip:hover {
+  border-color: #93a9ff;
+  background: var(--blue-soft);
+}
+.journal-chip.active {
+  border-color: var(--action);
+  background: var(--blue-selected);
+  color: var(--accent);
+}
+.journal-chip.danger {
+  border-color: #f3b8b5;
+  color: var(--danger-ink);
+}
+.journal-chip.danger.active {
+  background: var(--danger-bg);
+  border-color: var(--danger-ink);
+}
+.journal-chip small {
+  display: inline;
+  font-size: 11.5px;
+  color: inherit;
+  opacity: 0.78;
+}
+.journal-meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ops-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ops-table {
+  width: 100%;
+  min-width: 720px;
+  font-variant-numeric: tabular-nums;
+}
+.ops-table th,
+.ops-table td {
+  padding: 11px 10px;
+  vertical-align: middle;
+}
+.ops-table thead th {
+  background: var(--surface-soft);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.rank-col {
+  width: 42px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.th-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.th-sort-btn:hover,
+.th-sort-btn.active {
+  color: var(--accent);
+}
+.sort-glyph {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.72;
+}
+.th-sort-btn.active .sort-glyph {
+  opacity: 1;
+}
+.ops-table-row {
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.ops-table-row:hover td {
+  background: var(--surface-soft);
+}
+.ops-table-row.selected td {
+  background: var(--blue-soft);
+}
+.ops-table-row.overdue td:first-child {
+  box-shadow: inset 3px 0 0 var(--danger-ink);
+}
+.ops-title-col {
+  min-width: 190px;
+  max-width: 260px;
+}
+.ops-branch-col {
+  min-width: 185px;
+  max-width: 250px;
+}
+.ops-branch-col strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.ops-assignee-col {
+  min-width: 145px;
+  font-size: 13px;
+}
+.ops-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.ops-link:hover {
+  text-decoration: underline;
+}
+.ops-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.ops-status-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ops-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--stroke);
+}
+.pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.page-num-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.page-num-btn:hover {
+  border-color: #93a9ff;
+  background: var(--blue-soft);
+}
+.page-num-btn.active {
+  border-color: var(--action);
+  background: var(--action);
+  color: #fff;
+}
+.page-ellipsis {
+  padding: 0 4px;
+  color: var(--muted);
 }
 .work-list {
   display: grid;
@@ -946,12 +1385,6 @@ onUnmounted(() =>
 .late {
   color: var(--danger-ink);
   font-weight: 600;
-}
-.ops-pagination {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 14px;
 }
 .reminder-section {
   margin-bottom: 20px;

@@ -191,8 +191,8 @@ func run() error {
 	}
 }
 
-// PrimeVue injects its theme as <style> elements, so inline styles stay allowed.
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
+// PrimeVue injects its theme as <style> elements, and Leaflet loads public basemap tiles over HTTPS.
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data: https://server.arcgisonline.com https://*.arcgisonline.com; style-src 'self' 'unsafe-inline'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 func secure(next http.Handler) http.Handler {

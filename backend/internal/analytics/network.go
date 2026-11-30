@@ -14,7 +14,7 @@ import (
 )
 
 type NetworkQuery struct {
-	Period, RegionID, CityID, Kind, ResourceID string
+	Period, RegionID, CityID, Kind, ResourceID, Level string
 }
 
 type NetworkReader interface {
@@ -55,6 +55,7 @@ type NetworkRow struct {
 	NetworkMetrics
 	BranchID   string `json:"branch_id,omitempty"`
 	Kind       string `json:"kind,omitempty"`
+	Address    string `json:"address,omitempty"`
 	DataSource string `json:"data_source,omitempty"`
 }
 
@@ -191,13 +192,14 @@ func (s NetworkService) Network(ctx context.Context, scope []string, query Netwo
 		Rows: []NetworkRow{}, Problems: []NetworkRow{}, Regions: []NetworkArea{}, Cities: []NetworkArea{}}
 	month, err := time.Parse("2006-01", query.Period)
 	if err != nil || (query.Kind != "" && electricityProfiles[query.Kind] == 0) ||
+		(query.Level != "" && query.Level != "object") ||
 		(query.RegionID != "" && !registry.ValidCode(query.RegionID)) || (query.CityID != "" && !registry.ValidCode(query.CityID)) {
 		return result, metering.ErrInvalid
 	}
 	if query.RegionID != "" {
 		result.Level = "city"
 	}
-	if query.CityID != "" {
+	if query.CityID != "" || query.Level == "object" {
 		result.Level = "object"
 	}
 	if err := s.DB.QueryRowContext(ctx, `SELECT unit FROM resources WHERE resource_id=$1`, query.ResourceID).Scan(&result.Unit); err != nil {
@@ -212,7 +214,7 @@ func (s NetworkService) Network(ctx context.Context, scope []string, query Netwo
 	previous := month.AddDate(0, -1, 0)
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.branch_id,b.name,b.region_id,
  COALESCE(r.name, 'Регион ' || b.region_id),COALESCE(c.city_id, b.region_id || '-unassigned'),
- COALESCE(c.name,'Без населённого пункта'),c.latitude,c.longitude,b.latitude,b.longitude,b.data_source,b.area_m2::text,
+ COALESCE(c.name,'Без населённого пункта'),c.latitude,c.longitude,b.latitude,b.longitude,COALESCE(d.address,''),b.data_source,b.area_m2::text,
  CASE WHEN d.type_id IN ('urban','district','rural') OR b.branch_id IN ('branch-a','branch-b') THEN 'ops' ELSE COALESCE(d.type_id,'') END,
  q.quantity::text,CASE WHEN q.cost_status='complete' THEN q.cost_rub::text END,
  e.quantity::text,CASE WHEN e.cost_status='complete' THEN e.cost_rub::text END,p.quantity::text
@@ -235,7 +237,7 @@ func (s NetworkService) Network(ctx context.Context, scope []string, query Netwo
 	for rows.Next() {
 		var f networkFacility
 		if err := rows.Scan(&f.BranchID, &f.Name, &f.RegionID, &f.regionName, &f.CityID, &f.cityName,
-			&f.cityLatitude, &f.cityLongitude, &f.Latitude, &f.Longitude, &f.DataSource, &f.area, &f.Kind,
+			&f.cityLatitude, &f.cityLongitude, &f.Latitude, &f.Longitude, &f.Address, &f.DataSource, &f.area, &f.Kind,
 			&f.quantity, &f.cost, &f.electricity, &f.electricityCost, &f.previous); err != nil {
 			return result, err
 		}
