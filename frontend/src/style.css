@@ -423,7 +423,14 @@ input::file-selector-button {
 .p-select {
   min-height: 40px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   font-weight: 400;
+}
+.p-select-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .p-inputtext {
   min-height: 40px;
@@ -581,16 +588,20 @@ details p { margin: .5em 0; }
 }
 
 @media (max-width: 560px) {
-  .app-bar { min-height: 60px; padding-inline: 12px; gap: 8px; }
-  .brand { gap: 8px; }
-  .brand img { width: 46px; }
-  .brand-name { padding-inline-start: 8px; font-size: 13.5px; }
+  .app-bar { min-height: 58px; padding-inline: 10px; gap: 6px; }
+  .brand { gap: 6px; }
+  .mobile-menu-trigger { width: 34px; height: 34px; }
+  .brand img { width: 38px; }
+  .brand-name { padding-inline-start: 6px; font-size: 13px; }
   .identity { gap: 6px; flex-shrink: 0; }
   .identity-badge { display: none; }
-  .quiet-button { min-height: 34px; padding-inline: 10px; font-size: 12.5px; }
+  .quiet-button { min-height: 34px; padding-inline: 9px; font-size: 12.5px; }
   .app-shell { padding-inline: 12px; }
   .branch-selector { min-width: 0; width: 100%; }
   .intro { min-height: 220px; padding: 20px; }
   .intro-art { width: min(52%, 190px); }
   th, td { padding-inline: 8px; }
+}
+@media (max-width: 350px) {
+  .brand-name { display: none; }
 }

@@ -66,7 +66,9 @@ const login = ref('manager'),
   busy = ref(false)
 const plannedDraft = ref(null)
 const operationsRequest = ref(null)
+const assistantPanel = ref(null)
 const assistantVisible = ref(false)
+const assistantBusy = ref(false)
 const assistantPage = ref({})
 const meteringRequest = ref(null)
 watch(section, () => { assistantPage.value = {} }, {flush:'sync'})
@@ -156,8 +158,8 @@ function openRegistryCard(id) {
 function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
-  if (name === 'Учёт') meteringRequest.value = sourceContext || null
-  if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
+  if (name === 'Учёт') meteringRequest.value = sourceContext ? { ...sourceContext } : null
+  if (name === worksSection && branchId) operationsRequest.value = { branch_id: branchId }
   section.value = name
   mobileNavOpen.value = false
 }
@@ -292,6 +294,16 @@ onUnmounted(() => {
         <span class="brand-name">Энергоучёт</span>
       </div>
       <div v-if="account" class="identity">
+        <button
+          type="button"
+          class="quiet-button assistant-launch"
+          :class="{ 'is-active': assistantVisible }"
+          :aria-expanded="assistantVisible"
+          @click="assistantPanel?.toggle()"
+        >
+          <AppIcon name="chat" :size="15" />
+          <span>{{ assistantBusy ? 'Помощник…' : 'Помощник' }}</span>
+        </button>
         <span class="identity-badge">{{ roles[account.role] }}</span>
         <button type="button" class="quiet-button" @click="logout">Выйти</button>
       </div>
@@ -430,6 +442,7 @@ onUnmounted(() => {
       </div>
 
       <Assistant
+        ref="assistantPanel"
         :key="account.user_id"
         :scope-id="account.user_id"
         :branches="branches"
@@ -440,6 +453,7 @@ onUnmounted(() => {
         @open="openSection"
         @work="openWork"
         @visibility="assistantVisible = $event"
+        @busy="assistantBusy = $event"
       />
 
       <Admin
@@ -491,6 +505,51 @@ onUnmounted(() => {
 
 <style scoped>
 .branch-back { width: fit-content; margin-bottom: 8px; }
-@media(min-width:761px){.app-shell.with-assistant{margin-right:410px}}
-@media(min-width:761px) and (max-width:1550px){.app-shell.with-assistant{display:block}.with-assistant .section-nav{position:static;display:flex;overflow-x:auto;margin-bottom:20px}.with-assistant .section-nav-label{display:none}.with-assistant .section-nav button{width:auto;white-space:nowrap}}
+.assistant-launch {
+  border: 1px solid var(--stroke);
+  background: var(--blue-soft);
+  color: var(--accent);
+}
+.assistant-launch:hover,
+.assistant-launch.is-active {
+  background: var(--blue-selected);
+  border-color: #9bb1ff;
+  color: var(--accent);
+}
+@media (min-width: 881px) {
+  .app-shell.with-assistant {
+    margin-right: 410px;
+  }
+}
+@media (min-width: 881px) and (max-width: 1550px) {
+  .app-shell.with-assistant {
+    display: block;
+  }
+  .with-assistant .section-nav {
+    position: static;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 8px;
+    overflow-x: auto;
+    margin-bottom: 18px;
+  }
+  .with-assistant .section-nav-label {
+    display: none;
+  }
+  .with-assistant .section-nav button {
+    width: auto;
+    min-height: 38px;
+    padding: 7px 12px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 560px) {
+  .assistant-launch {
+    gap: 5px;
+    padding-inline: 9px;
+  }
+}
 </style>

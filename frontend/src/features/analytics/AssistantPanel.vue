@@ -1,6 +1,11 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
+import Textarea from 'primevue/textarea'
 import { api, authHeaders } from '../../api'
+import AppIcon from '../../components/AppIcon.vue'
 import AssistantSources from './AssistantSources.vue'
 import { renderAnswer } from './assistantMarkdown.js'
 const props = defineProps([
@@ -11,7 +16,7 @@ const props = defineProps([
   'scopeId',
   'pageContext',
 ])
-const emit = defineEmits(['open', 'work', 'visibility'])
+const emit = defineEmits(['open', 'work', 'visibility', 'busy'])
 const visible = ref(false),
   historyOpen = ref(false),
   models = ref([]),
@@ -76,10 +81,15 @@ watch(visible, (v) => {
   persist()
   if (v) scroll()
 })
+watch(busy, (v) => emit('busy', v))
 watch(model, persist)
 watch(permission, async () => {
   controller?.abort()
   chatID.value = ''
+  chatTitle.value = 'Новый чат'
+  historyOpen.value = false
+  rename.value = false
+  deleting.value = false
   messages.value = []
   chats.value = []
   persist()
@@ -142,19 +152,28 @@ function newChat() {
 function startRename() { rename.value = !rename.value; titleDraft.value = chatTitle.value; deleting.value = false }
 function startDelete() { deleting.value = !deleting.value; rename.value = false }
 async function renameChat() {
+  const title = titleDraft.value.trim()
+  if (!title || !chatID.value || busy.value || loading.value) return
+  loading.value = true
+  error.value = ''
   try {
     const chat = await api(
       '/assistant/chats/' + encodeURIComponent(chatID.value),
-      { method: 'PATCH', body: { title: titleDraft.value.trim() } },
+      { method: 'PATCH', body: { title } },
     )
     chatTitle.value = chat.title
     rename.value = false
     await refreshChats()
   } catch (e) {
     error.value = e.message
+  } finally {
+    loading.value = false
   }
 }
 async function deleteChat() {
+  if (!chatID.value || busy.value || loading.value) return
+  loading.value = true
+  error.value = ''
   try {
     await api('/assistant/chats/' + encodeURIComponent(chatID.value), {
       method: 'DELETE',
@@ -163,6 +182,8 @@ async function deleteChat() {
     await refreshChats()
   } catch (e) {
     error.value = e.message
+  } finally {
+    loading.value = false
   }
 }
 function trackScroll() {
@@ -201,11 +222,17 @@ onMounted(async () => {
 onUnmounted(() => {
   persist()
   controller?.abort()
+  emit('busy', false)
   emit('visibility', false)
   window.removeEventListener(
     'energy:assistant-settings-changed',
     settingsChanged,
   )
+})
+defineExpose({
+  toggle() {
+    visible.value = !visible.value
+  },
 })
 async function ask() {
   const text = question.value.trim()
@@ -304,6 +331,7 @@ async function ask() {
         'Незавершённый ответ. Предложения действий проверяйте в журнале перед подтверждением.'
     }
   } finally {
+    controller = null
     busy.value = false
     progress.value = ''
     persist()
@@ -315,14 +343,6 @@ function open(section, branch, sourceContext) {
 }
 </script>
 <template>
-  <button
-    v-if="!visible"
-    type="button"
-    class="quiet-button assistant-launch"
-    @click="visible = true"
-  >
-    Помощник<span v-if="busy">: отвечает…</span>
-  </button>
   <aside
     v-show="visible"
     class="assistant-panel"
@@ -335,18 +355,21 @@ function open(section, branch, sourceContext) {
         class="quiet-button"
         @click="historyOpen = !historyOpen"
         :aria-expanded="historyOpen"
-        aria-label="Список чатов"
+        :aria-label="historyOpen ? 'Вернуться к переписке' : 'Список чатов'"
       >
-        Чаты
+        <AppIcon :name="historyOpen ? 'arrowLeft' : 'list'" :size="15" />
+        <span>{{ historyOpen ? 'Назад' : 'Чаты' }}</span>
       </button>
-      <h2>{{ chatTitle }}</h2>
+      <h2 :title="chatTitle">{{ chatTitle }}</h2>
       <button
         type="button"
-        class="quiet-button"
+        class="quiet-button head-close"
         @click="visible = false"
         aria-label="Свернуть помощника"
+        title="Свернуть"
       >
-        Свернуть
+        <AppIcon name="close" :size="15" />
+        <span class="close-label">Свернуть</span>
       </button>
     </header>
     <section
@@ -356,13 +379,19 @@ function open(section, branch, sourceContext) {
     >
       <div class="history-heading">
         <h3>Ваши чаты</h3>
-        <button type="button" :disabled="busy || loading" @click="newChat">
-          Новый чат
-        </button>
+        <Button
+          type="button"
+          label="Новый чат"
+          size="small"
+          :disabled="busy || loading"
+          @click="newChat"
+        />
       </div>
-      <p v-if="!chats.length" class="muted">
-        Здесь появятся ваши диалоги. Срок хранения задаёт администратор.
-      </p>
+      <div v-if="!chats.length" class="assistant-empty">
+        <p class="muted">
+          Здесь появятся ваши диалоги. Срок хранения задаёт администратор.
+        </p>
+      </div>
       <button
         v-for="chat in chats"
         :key="chat.id"
@@ -373,10 +402,8 @@ function open(section, branch, sourceContext) {
         :aria-current="chat.id === chatID ? 'true' : undefined"
         @click="selectChat(chat.id)"
       >
-        {{ chat.title
-        }}<small>{{
-          new Date(chat.updated_at).toLocaleDateString('ru-RU')
-        }}</small>
+        <span class="chat-row-title">{{ chat.title }}</span>
+        <small>{{ new Date(chat.updated_at).toLocaleDateString('ru-RU') }}</small>
       </button>
       <template v-if="chatID">
         <div class="chat-management">
@@ -386,8 +413,9 @@ function open(section, branch, sourceContext) {
             :disabled="busy || loading"
             @click="startRename"
           >
-            Переименовать</button
-          ><button
+            Переименовать
+          </button>
+          <button
             type="button"
             class="quiet-button"
             :disabled="busy || loading"
@@ -396,29 +424,57 @@ function open(section, branch, sourceContext) {
             Удалить чат
           </button>
         </div>
-        <form v-if="rename" @submit.prevent="renameChat">
-          <label
-            >Название<input
-              v-model="titleDraft"
-              maxlength="80"
-              required /></label
-          ><button type="submit" :disabled="!titleDraft.trim()">
-            Сохранить
-          </button>
+        <form v-if="rename" class="rename-form" @submit.prevent="renameChat">
+          <label>
+            Название
+            <InputText v-model="titleDraft" maxlength="80" required />
+          </label>
+          <div class="inline-actions">
+            <Button
+              type="submit"
+              label="Сохранить"
+              size="small"
+              :loading="loading"
+              :disabled="busy || loading || !titleDraft.trim()"
+            />
+            <button
+              type="button"
+              class="quiet-button"
+              :disabled="loading"
+              @click="rename = false"
+            >
+              Отмена
+            </button>
+          </div>
         </form>
-        <div v-if="deleting" class="notice">
+        <div v-if="deleting" class="notice delete-confirm">
           <p>Удалить этот чат и его переписку?</p>
-          <button type="button" @click="deleteChat">Удалить</button>
-          <button type="button" class="quiet-button" @click="deleting = false">
-            Отмена
-          </button>
+          <div class="inline-actions">
+            <Button
+              type="button"
+              label="Удалить"
+              severity="danger"
+              size="small"
+              :loading="loading"
+              :disabled="busy || loading"
+              @click="deleteChat"
+            />
+            <button
+              type="button"
+              class="quiet-button"
+              :disabled="loading"
+              @click="deleting = false"
+            >
+              Отмена
+            </button>
+          </div>
         </div>
       </template>
       <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
     </section>
     <template v-else>
       <p class="page-context" :title="contextLabel">
-        На странице: {{ contextLabel }}
+        <strong>На странице:</strong> {{ contextLabel }}
       </p>
       <div
         ref="log"
@@ -435,7 +491,7 @@ function open(section, branch, sourceContext) {
             работу. Помощник видит контекст открытой страницы. Вопрос можно
             задать и о других доступных отделениях или ресурсах.
           </p>
-          <p>Изменения вы проверите перед применением.</p>
+          <p class="muted">Изменения вы проверите перед применением.</p>
         </div>
         <article
           v-for="(m, i) in messages"
@@ -445,12 +501,12 @@ function open(section, branch, sourceContext) {
             m.question ? 'user-message' : 'answer-message',
           ]"
         >
-          <template v-if="m.question"
-            ><strong>Вы</strong>
-            <p>{{ m.question }}</p></template
-          >
-          <template v-else
-            ><strong>Помощник</strong>
+          <template v-if="m.question">
+            <strong>Вы</strong>
+            <p>{{ m.question }}</p>
+          </template>
+          <template v-else>
+            <strong>Помощник</strong>
             <div
               class="assistant-answer"
               v-html="
@@ -460,9 +516,9 @@ function open(section, branch, sourceContext) {
                 )
               "
             />
-            <small v-if="m.pending"
-              >Ответ формируется, проверка ещё не завершена.</small
-            >
+            <small v-if="m.pending" class="pending-note">
+              Ответ формируется, проверка ещё не завершена.
+            </small>
             <p v-if="m.reply.notice" class="assistant-notice">
               {{ m.reply.notice }}
             </p>
@@ -488,11 +544,13 @@ function open(section, branch, sourceContext) {
       </button>
       <form class="assistant-compose" @submit.prevent="ask">
         <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
-        <p v-if="busy" role="status">{{ progress }}</p>
-        <label class="question-label"
-          >Ваш вопрос<textarea
+        <p v-if="busy" role="status" class="assistant-progress">{{ progress }}</p>
+        <label class="question-label">
+          Ваш вопрос
+          <Textarea
             v-model="question"
             rows="2"
+            autoResize
             maxlength="1200"
             placeholder="Спросите или поручите задачу"
             :disabled="busy || loading"
@@ -500,89 +558,97 @@ function open(section, branch, sourceContext) {
           />
         </label>
         <div class="compose-actions">
-          <label class="model-choice"
-            ><span class="sr-only">Модель</span
-            ><select
+          <div class="model-choice">
+            <Select
               v-model="model"
+              :options="models"
+              optionLabel="name"
+              optionValue="id"
               :disabled="busy || loading"
               aria-label="Модель помощника"
-            >
-              <option v-for="m in models" :key="m.id" :value="m.id">
-                {{ m.name }}
-              </option>
-            </select></label
-          ><button
+              class="model-select"
+            />
+          </div>
+          <button
             v-if="busy"
             type="button"
             class="quiet-button"
             @click="controller?.abort()"
           >
-            Остановить</button
-          ><button v-else type="submit" :disabled="loading || !question.trim()">
-            Отправить
+            Остановить
           </button>
+          <Button
+            v-else
+            type="submit"
+            label="Отправить"
+            :disabled="loading || !question.trim()"
+          />
         </div>
-        <small class="model-notice">{{
-          remote
-            ? 'Вопрос и нужные данные передаются провайдеру. Не вводите секреты.'
-            : 'Режим данных без языковой модели. Для диалога нужна подключённая модель.'
-        }}</small>
+        <div class="compose-foot">
+          <small class="model-notice">{{
+            remote
+              ? 'Вопрос и нужные данные передаются провайдеру. Не вводите секреты.'
+              : 'Режим данных без языковой модели. Для диалога нужна подключённая модель.'
+          }}</small>
+          <small v-if="!busy" class="shortcut-hint">Ctrl+Enter</small>
+        </div>
       </form>
     </template>
   </aside>
 </template>
 <style scoped>
-.assistant-launch {
-  margin-bottom: 16px;
-}
 .assistant-panel {
   position: fixed;
   right: 0;
-  top: 76px;
+  top: 67px;
   bottom: 0;
   width: 410px;
   max-width: 100vw;
   z-index: 40;
   background: var(--surface, #fff);
-  border-left: 1px solid var(--stroke, #dce2eb);
+  border-left: 1px solid var(--stroke);
   display: flex;
   flex-direction: column;
-  box-shadow: -4px 0 16px #102b5610;
+  box-shadow: var(--shadow-md);
 }
 .assistant-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px;
-  border-bottom: 1px solid var(--stroke, #dce2eb);
-  min-height: 64px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--stroke);
+  background: var(--surface);
+  min-height: 58px;
 }
 .assistant-head h2 {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.assistant-panel button {
-  min-height: 40px;
-}
-.assistant-head button {
-  padding: 8px;
+.head-close {
+  flex-shrink: 0;
 }
 .page-context {
   margin: 0;
   padding: 8px 16px;
   font-size: 12px;
-  color: var(--muted, #536276);
-  line-height: 1.5;
-  border-bottom: 1px solid var(--stroke, #dce2eb);
-  max-height: 76px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  line-height: 1.45;
+  border-bottom: 1px solid var(--stroke);
+  max-height: 68px;
   overflow: auto;
   flex-shrink: 0;
+}
+.page-context strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 .assistant-history {
   flex: 1;
@@ -594,13 +660,13 @@ function open(section, branch, sourceContext) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .history-heading h3 {
   margin: 0;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 650;
 }
 .chat-row {
   display: flex;
@@ -609,34 +675,67 @@ function open(section, branch, sourceContext) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 4px 0;
-  overflow-wrap: anywhere;
-  padding: 12px;
+  margin: 6px 0;
+  padding: 11px 12px;
+  min-height: 44px;
+  background: var(--surface-soft);
+  border: 1px solid var(--stroke);
+  font-weight: 500;
+}
+.chat-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-row small {
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+  flex-shrink: 0;
 }
 .chat-active {
-  background: var(--blue-soft, #eef4ff);
-  color: var(--blue, #0055b8);
+  background: var(--blue-selected);
+  border-color: #9bb1ff;
+  color: var(--accent);
+  font-weight: 600;
 }
 .chat-management {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 20px;
-  padding-top: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
   border-top: 1px solid var(--stroke);
 }
-.assistant-history input {
+.rename-form {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.rename-form .p-inputtext {
   width: 100%;
-  margin: 8px 0;
+}
+.delete-confirm {
+  margin-top: 12px;
+}
+.delete-confirm p {
+  margin: 0 0 10px;
+  font-weight: 500;
+}
+.inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
 }
 .muted {
   color: var(--muted);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .assistant-log {
   flex: 1;
@@ -648,154 +747,228 @@ function open(section, branch, sourceContext) {
 }
 .assistant-message {
   overflow-wrap: anywhere;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 .assistant-message > strong {
+  display: block;
+  margin-bottom: 4px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 650;
   color: var(--muted);
 }
 .assistant-message p {
-  margin: 8px 0;
+  margin: 6px 0;
 }
 .user-message {
-  background: var(--blue-soft, #f0f5ff);
-  padding: 12px;
-  border-radius: 8px;
+  background: var(--blue-soft);
+  border: 1px solid var(--stroke);
+  padding: 11px 14px;
+  border-radius: 14px;
+}
+.user-message > strong {
+  color: var(--accent);
 }
 .user-message p {
   white-space: pre-wrap;
+  margin-bottom: 0;
+}
+.answer-message {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--stroke);
+}
+.answer-message:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
 }
 .assistant-answer {
-  line-height: 1.65;
+  line-height: 1.62;
   font-size: 14px;
 }
 .assistant-answer :deep(p) {
   margin: 8px 0;
 }
+.assistant-answer :deep(p:first-child) {
+  margin-top: 0;
+}
 .assistant-answer :deep(h1),
 .assistant-answer :deep(h2),
 .assistant-answer :deep(h3) {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.4;
-  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 16px 0 8px;
 }
 .assistant-answer :deep(ul),
 .assistant-answer :deep(ol) {
-  padding-left: 22px;
+  padding-left: 20px;
+  margin: 8px 0;
 }
 .assistant-answer :deep(li) {
-  margin: 6px 0;
+  margin: 5px 0;
 }
 .assistant-answer :deep(pre) {
   overflow: auto;
-  padding: 12px;
-  background: #f4f6f9;
-  border-radius: 4px;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  font-size: 12.5px;
 }
 .assistant-answer :deep(code) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: 0.92em;
 }
 .assistant-answer :deep(table) {
   display: block;
   overflow: auto;
   border-collapse: collapse;
   max-width: 100%;
-  font-size: 12px;
+  margin: 10px 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.assistant-answer :deep(th) {
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-weight: 650;
 }
 .assistant-answer :deep(th),
 .assistant-answer :deep(td) {
-  padding: 8px;
-  border: 1px solid var(--stroke, #dce2eb);
+  padding: 7px 9px;
+  border: 1px solid var(--stroke);
   vertical-align: top;
   text-align: left;
 }
 .assistant-answer :deep(blockquote) {
-  margin: 12px 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--stroke);
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface-soft);
   color: var(--muted);
 }
-.assistant-empty p {
-  line-height: 1.65;
+.assistant-empty {
+  padding: 16px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--surface-soft);
 }
 .assistant-empty h3 {
-  font-weight: 500;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.assistant-empty p {
+  line-height: 1.58;
+  margin-bottom: 8px;
+}
+.assistant-empty p:last-child {
+  margin-bottom: 0;
+}
+.pending-note {
+  margin-top: 6px;
+  font-size: 12px;
 }
 .assistant-notice,
 .model-notice {
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--muted, #536276);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.assistant-notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+}
+.assistant-progress {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
 }
 .assistant-jump {
   align-self: center;
   margin: 4px 8px 8px;
   flex-shrink: 0;
   border: 1px solid var(--stroke);
-  background: #fff;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 .assistant-compose {
-  padding: 12px 16px;
-  border-top: 1px solid var(--stroke, #dce2eb);
-  background: #fff;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--stroke);
+  background: var(--surface);
   flex-shrink: 0;
 }
 .question-label {
-  display: block;
-  font-size: 12px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
 }
-.assistant-compose textarea {
+.assistant-compose :deep(.p-textarea) {
   width: 100%;
-  resize: vertical;
-  min-height: 64px;
+  min-height: 60px;
   max-height: 140px;
-  margin-top: 4px;
+  overflow-y: auto !important;
+  resize: none;
 }
 .compose-actions {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin: 8px 0;
+  margin: 10px 0 8px;
+}
+.compose-actions > :deep(.p-button),
+.compose-actions > button {
+  flex-shrink: 0;
 }
 .model-choice {
   flex: 1;
   min-width: 0;
 }
-.model-choice select {
+.model-select {
   width: 100%;
-  min-width: 0;
-  font-size: 12px;
-  min-height: 40px;
+  font-size: 13px;
+}
+.compose-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
 .model-notice {
   display: block;
 }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+.shortcut-hint {
+  flex-shrink: 0;
+  font-size: 11px;
   white-space: nowrap;
-  border: 0;
 }
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .assistant-panel {
     top: 0;
     width: 100%;
     z-index: 60;
     height: 100dvh;
     bottom: auto;
+    border-left: 0;
   }
   .assistant-head {
     padding: 8px 12px;
   }
   .assistant-compose {
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .shortcut-hint {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .close-label {
+    display: none;
   }
 }
 </style>

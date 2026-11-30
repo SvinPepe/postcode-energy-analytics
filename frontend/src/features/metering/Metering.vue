@@ -33,13 +33,29 @@ const period = ref('2026-10')
 const chartAnchorPeriod = ref('2026-10')
 const resources = ref([])
 const resource = ref('')
-function followSource() {
-  const c=props.assistantNavigation
-  if(c?.branch_id!==props.branch)return
-  if(c.period)period.value=c.period
-  if(resources.value.some(r=>r.resource_id===c.resource_id))resource.value=c.resource_id
+function syncPeriodDates() {
+  if (!period.value) return
+  const [year, month] = period.value.split('-').map(Number)
+  const last = new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate()
+  date.value = `${period.value}-${String(last).padStart(2, '0')}`
+  event.value.event_date = date.value
 }
-watch(() => props.assistantNavigation, followSource)
+function followSource(reload = false) {
+  const c = props.assistantNavigation
+  if (c?.branch_id !== props.branch) return
+  let changed = false
+  if (c.period && c.period !== period.value) {
+    period.value = c.period
+    changed = true
+  }
+  if (resources.value.some((r) => r.resource_id === c.resource_id) && resource.value !== c.resource_id) {
+    resource.value = c.resource_id
+    changed = true
+  }
+  if (changed) syncPeriodDates()
+  if (reload && changed) load()
+}
+watch(() => props.assistantNavigation, () => followSource(true))
 const emit = defineEmits(['context'])
 watch([() => props.branch, resource, period], () => emit('context', {branch_id:props.branch,resource_id:resource.value,period:period.value}), {immediate:true})
 const usage = ref([])
@@ -212,12 +228,7 @@ function stepPeriod(delta) {
 }
 
 function changePeriod() {
-  if (period.value) {
-    const [year, month] = period.value.split('-').map(Number)
-    const last = new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate()
-    date.value = `${period.value}-${String(last).padStart(2, '0')}`
-    event.value.event_date = date.value
-  }
+  syncPeriodDates()
   load()
 }
 

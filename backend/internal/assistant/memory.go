@@ -174,8 +174,12 @@ func (m *Memory) finish(id, owner, scope, question, answer string, save bool, re
 			c.title = chatTitle(question)
 		}
 		c.turns = append(c.turns, ChatTurn{Question: question, Reply: *reply})
-		if len(c.turns) > len(c.messages)/2 {
-			c.turns = c.turns[len(c.turns)-len(c.messages)/2:]
+		keep := len(c.messages) / 2
+		if keep < 1 {
+			keep = 1
+		}
+		if len(c.turns) > keep {
+			c.turns = c.turns[len(c.turns)-keep:]
 		}
 	}
 	return m.saveLocked()

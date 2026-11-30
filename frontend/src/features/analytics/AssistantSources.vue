@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
-import { api, number } from '../../api'
+import Button from 'primevue/button'
+import { api, formatTextNumbers, number } from '../../api'
 const props = defineProps([
   'sources',
   'branches',
@@ -125,7 +126,7 @@ const actions = () =>
         <template v-else-if="s.id === 'alerts'"
           ><p v-if="!s.data.length">Нет отклонений по выбранным данным.</p>
           <div v-for="a in s.data" :key="a.alert_id">
-            <p>{{ a.recommendation }}</p>
+            <p>{{ formatTextNumbers(a.recommendation) }}</p>
             <p v-for="signal in a.signals" :key="signal.basis">
               {{
                 ['history','own_history'].includes(signal.basis)
@@ -177,7 +178,20 @@ const actions = () =>
               <button
                 type="button"
                 class="quiet-button"
-                @click="emit('open', 'Учёт', u.branch_id)"
+                @click="
+                  emit(
+                    'open',
+                    'Учёт',
+                    u.branch_id,
+                    u.period
+                      ? {
+                          branch_id: u.branch_id,
+                          resource_id: u.resource_id || part.title,
+                          period: u.period,
+                        }
+                      : null,
+                  )
+                "
               >
                 {{ branchName(u.branch_id) }}</button
               >:
@@ -239,13 +253,14 @@ const actions = () =>
       </p>
       <template v-else
         ><p>Проверьте поля. Только это подтверждение изменит данные.</p>
-        <button
+        <Button
           type="button"
+          size="small"
+          :label="applying === a.action_id ? 'Применяю…' : 'Подтвердить изменение'"
+          :loading="applying === a.action_id"
           :disabled="pending || !!applying"
           @click="confirm(a)"
-        >
-          {{ applying === a.action_id ? 'Применяю…' : 'Подтвердить изменение' }}
-        </button></template
+        /></template
       >
       <p v-if="errors[a.action_id]" role="alert" class="notice notice-error">
         {{ errors[a.action_id] }}
@@ -273,37 +288,55 @@ const actions = () =>
 </template>
 <style scoped>
 .assistant-sources {
+  margin-top: 10px;
   font-size: 13px;
   line-height: 1.5;
 }
 .assistant-sources details {
-  margin: 10px 0;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.assistant-sources details details {
+  margin: 8px 0 4px;
+  background: var(--surface);
 }
 .assistant-sources summary {
   cursor: pointer;
-  padding: 6px 0;
+  padding: 2px 0;
+}
+.source-context {
+  color: var(--muted);
+  font-size: 12px;
 }
 .work-link {
-  display: block;
+  display: inline-flex;
   text-align: left;
+  margin-inline-end: 6px;
 }
 .action-card {
-  border: 1px solid var(--line, #dce2eb);
-  border-left: 3px solid var(--accent, #0055aa);
-  border-radius: 4px;
-  padding: 12px;
+  border: 1px solid var(--stroke);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  padding: 12px 14px;
   margin-top: 12px;
 }
 .action-card h4 {
-  margin: 0;
+  margin: 0 0 6px;
+  color: var(--ink);
 }
 .action-card dl {
   display: grid;
-  grid-template-columns: 100px 1fr;
-  gap: 6px;
+  grid-template-columns: 104px 1fr;
+  gap: 6px 10px;
+  margin: 10px 0;
 }
 .action-card dt {
-  color: var(--muted, #536276);
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .action-card dd {
   margin: 0;
