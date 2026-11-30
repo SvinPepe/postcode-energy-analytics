@@ -140,9 +140,13 @@ func (s Server) assistantTools(a registry.Actor) []any {
 	for _, name := range []string{"branches", "network"} {
 		description := "Доступные отделения и их идентификаторы"
 		if name == "network" {
-			description = "Расход и отклонения ВСЕХ доступных отделений по выбранному ресурсу и месяцу. Используй для общей проверки сети."
+			description = "Расход и отклонения доступных отделений. Необязательные branch_id, resource_id и period меняют область проверки. Если на странице нет выбранного ресурса, проверяются все ресурсы; без отделения — все доступные. Используй для общего обзора."
 		}
-		tools = append(tools, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": description, "parameters": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}})
+		properties := map[string]any{}
+		if name == "network" {
+			properties = map[string]any{"branch_id": map[string]any{"type": "string", "enum": a.BranchIDs}, "resource_id": map[string]any{"type": "string", "maxLength": 80}, "period": map[string]any{"type": "string", "pattern": `^\d{4}-\d{2}$`}}
+		}
+		tools = append(tools, map[string]any{"type": "function", "function": map[string]any{"name": name, "description": description, "parameters": map[string]any{"type": "object", "properties": properties, "additionalProperties": false}}})
 	}
 	allowed := s.AIActions != nil && s.AIRuntime != nil && slices.Contains(s.AIRuntime.Policy().ActionRoles, a.Role)
 	if !allowed {

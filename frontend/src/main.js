@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
 import { definePreset } from '@primeuix/themes'
 import Aura from '@primeuix/themes/aura'
 import App from './App.vue'
@@ -22,24 +23,51 @@ const postal = definePreset(Aura, {
     },
     focusRing: { width: '2px', offset: '2px' },
     formField: {
-      borderRadius: '8px',
+      borderRadius: '10px',
+      paddingX: '0.75rem',
+      paddingY: '0.55rem',
       focusRing: { width: '2px', style: 'solid', color: '#bdccff', offset: '1px' },
     },
     colorScheme: {
       light: {
-        primary: { color: '{primary.500}', inverseColor: '#fff', hoverColor: '{primary.700}', activeColor: '{primary.800}' },
+        primary: {
+          color: '{primary.500}',
+          inverseColor: '#fff',
+          hoverColor: '{primary.700}',
+          activeColor: '{primary.800}',
+        },
         formField: {
           borderColor: '#ccd2e8',
           hoverBorderColor: '#93a9ff',
           focusBorderColor: '{primary.color}',
           color: '#252630',
         },
-        highlight: { background: '#dae4ff', focusBackground: '#dae4ff', color: '#1a34e8', focusColor: '#1a34e8' },
+        highlight: {
+          background: '#dae4ff',
+          focusBackground: '#dae4ff',
+          color: '#1a34e8',
+          focusColor: '#1a34e8',
+        },
       },
     },
   },
   components: {
-    button: { root: { borderRadius: '10px', fontWeight: '600' } },
+    button: {
+      root: { borderRadius: '10px', fontWeight: '600' },
+    },
+    select: {
+      root: { borderRadius: '10px' },
+      overlay: { borderRadius: '12px' },
+    },
+    tag: {
+      root: { borderRadius: '8px', fontWeight: '600', fontSize: '0.75rem' },
+    },
+    dialog: {
+      root: { borderRadius: '18px' },
+    },
+    drawer: {
+      root: { borderColor: '#dfe1f4' },
+    },
   },
 })
 
@@ -47,4 +75,5 @@ createApp(App)
   .use(PrimeVue, {
     theme: { preset: postal, options: { darkModeSelector: '.dark' } },
   })
+  .use(ToastService)
   .mount('#app')

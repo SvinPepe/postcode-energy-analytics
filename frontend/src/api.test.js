@@ -5,11 +5,14 @@ import {
   diffDecimal,
   compareDecimal,
   prevPeriod,
+  shiftPeriod,
   isExternalUrl,
   resourceTitle,
   periodQuery,
   noMetersMessage,
   setCatalog,
+  number,
+  formatTextNumbers,
 } from './api.js'
 
 test('diffDecimal and compareDecimal avoid float drift', () => {
@@ -21,9 +24,11 @@ test('diffDecimal and compareDecimal avoid float drift', () => {
   assert.equal(compareDecimal('19', '20'), -1)
 })
 
-test('prevPeriod handles year wrap and invalid input', () => {
+test('prevPeriod and shiftPeriod handle year wrap and invalid input', () => {
   assert.equal(prevPeriod('2026-10'), '2026-09')
   assert.equal(prevPeriod('2026-01'), '2025-12')
+  assert.equal(shiftPeriod('2026-10', -5), '2026-05')
+  assert.equal(shiftPeriod('2026-02', -3), '2025-11')
   assert.equal(prevPeriod('invalid'), '')
 })
 
@@ -36,6 +41,15 @@ test('isExternalUrl, resourceTitle, and periodQuery', () => {
   setCatalog({ resources: [{ resource_id: 'HEAT', name: 'Тепловая энергия' }] })
   assert.equal(resourceTitle('HEAT'), 'Тепловая энергия')
   assert.equal(resourceTitle('water'), 'Питьевая вода')
+})
+
+test('number and formatTextNumbers cap display precision to 2 decimals by default', () => {
+  assert.equal(number('9.656655'), '9,66')
+  assert.equal(number('1240.125', 6), '1\u00a0240,125')
+  assert.equal(
+    formatTextNumbers('Проверка подтвердит устранимый расход 1.6663454545454545 м³ ежемесячно.'),
+    'Проверка подтвердит устранимый расход 1,67 м³ ежемесячно.',
+  )
 })
 
 test('api handles 204, non-JSON error responses, and JSON responses', async () => {

@@ -1,24 +1,33 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
+import Tag from 'primevue/tag'
+import { useToast } from 'primevue/usetoast'
 import {
   api,
   branchPath,
   periodQuery,
   prevPeriod,
+  shiftPeriod,
   diffDecimal,
   compareDecimal,
   resourceTitle,
   money,
   number,
+  formatTextNumbers,
   noMetersMessage,
 } from '../../api'
+import SignalComparisonChart from '../../components/charts/SignalComparisonChart.vue'
+import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
 
 const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
 const emit = defineEmits(['works'])
+const toast = useToast()
 const period = ref(props.initialPeriod || '2026-10'),
   cards = ref([]),
   series = ref([]),
+  history = ref([]),
   error = ref(''),
   loaded = ref(false),
   busy = ref(false)
@@ -28,10 +37,16 @@ const recommendationError = ref('')
 const recommending = ref(false)
 let recommendationRequest
 const url = branchPath(props.branch)
+
 const queueTitles = {
   check_consumption: 'Проверить потребление',
   clarify_data: 'Уточнить данные',
   insufficient_data: 'Недостаточно данных',
+}
+const queueSeverities = {
+  check_consumption: 'warn',
+  clarify_data: 'info',
+  insufficient_data: 'secondary',
 }
 const moneyStatusTitles = {
   incomplete_quantity: 'требуется уточнение показаний',
@@ -41,21 +56,16 @@ const moneyStatusTitles = {
 }
 
 const costDelta = computed(() => {
-  if (
-    series.value.length < 2 ||
-    series.value.some((s) => s.cost_rub === null)
-  ) {
+  if (series.value.length < 2 || series.value.some((s) => s.cost_rub === null)) {
     return null
   }
   return diffDecimal(series.value[1].cost_rub, series.value[0].cost_rub)
 })
 
 const tariffGrowthExplained = computed(() => {
-  if (
-    cards.value.some((c) => c.queue !== 'insufficient_data') ||
-    series.value.length < 2
-  )
+  if (cards.value.some((c) => c.queue !== 'insufficient_data') || series.value.length < 2) {
     return false
+  }
   const [prev, curr] = series.value
   if (
     prev.quantity === null ||
@@ -79,24 +89,26 @@ const tariffGrowthExplained = computed(() => {
 async function load() {
   error.value = ''
   loaded.value = false
+  const resId = props.resourceId || 'water'
   const previous = prevPeriod(period.value)
-  const [alerts, prevCalc, currCalc] = await Promise.all([
-    api(
-      url + '/alerts' + periodQuery(period.value, props.resourceId || 'water')
-    ),
-    api(
-      url +
-        '/calculation' +
-        periodQuery(previous || period.value, props.resourceId || 'water')
-    ),
+  const fromPeriod = shiftPeriod(period.value, -5) || previous || period.value
+  const [alerts, prevCalc, currCalc, histRows] = await Promise.all([
+    api(url + '/alerts' + periodQuery(period.value, resId)),
+    api(url + '/calculation' + periodQuery(previous || period.value, resId)),
+    api(url + '/calculation' + periodQuery(period.value, resId)),
     api(
       url +
-        '/calculation' +
-        periodQuery(period.value, props.resourceId || 'water')
-    ),
+        '/usage?resource_id=' +
+        encodeURIComponent(resId) +
+        '&from=' +
+        encodeURIComponent(fromPeriod) +
+        '&to=' +
+        encodeURIComponent(period.value),
+    ).catch(() => []),
   ])
   cards.value = alerts
   series.value = [prevCalc, currCalc]
+  history.value = Array.isArray(histRows) ? histRows : []
   loaded.value = true
 }
 
@@ -112,15 +124,15 @@ async function recommend(card, text = '') {
   recommendationRequest = request
   recommendationError.value = ''
   recommending.value = true
-  const question = text.trim()
+  const q = text.trim()
   try {
     recommendation.value = await api(
       url + '/alerts/recommendation' + periodQuery(card.period, card.resource_id),
       {
         method: 'POST',
-        body: question ? { question } : {},
+        body: q ? { question: q } : {},
         signal: request.signal,
-      }
+      },
     )
   } catch (e) {
     if (!request.signal.aborted) {
@@ -145,6 +157,12 @@ async function request(card) {
         resource_id: card.resource_id,
       },
     })
+    toast.add({
+      severity: 'success',
+      summary: 'Заявка на проверку создана',
+      detail: 'Переходим в раздел эксплуатации.',
+      life: 3200,
+    })
     emit('works', props.branch)
   } catch (e) {
     error.value = e.message
@@ -155,146 +173,204 @@ async function request(card) {
 </script>
 <template>
   <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
-  <div v-if="loaded" class="panel">
-    <div class="fields toolbar">
-      <h2>
-        {{ resourceTitle(series[1]?.resource_id) }} · {{ series[1]?.period }}
-      </h2>
-    </div>
-    <div class="metrics">
-      <div>
-        <small>Расход за период</small
-        ><strong>{{ number(series[1].quantity) }} {{ series[1].unit }}</strong>
+  <div v-if="loaded" class="branch-analytics">
+    <div class="summary-block">
+      <div class="toolbar">
+        <h2>{{ resourceTitle(series[1]?.resource_id) }} · {{ series[1]?.period }}</h2>
       </div>
-      <div>
-        <small>Изменение платы к {{ series[0].period }}</small
-        ><strong>{{
-          costDelta !== null ? money(costDelta) : 'Нет точной суммы'
-        }}</strong>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <small>Расход за период</small>
+          <strong>{{ number(series[1].quantity) }} {{ series[1].unit }}</strong>
+        </div>
+        <div class="kpi-card">
+          <small>Стоимость за период</small>
+          <strong>{{ series[1].cost_rub !== null ? money(series[1].cost_rub) : 'Нет точной суммы' }}</strong>
+        </div>
+        <div
+          class="kpi-card"
+          :class="{ 'kpi-warning': costDelta !== null && Number(costDelta) > 0, 'kpi-success': costDelta !== null && Number(costDelta) <= 0 }"
+        >
+          <small>Изменение платы к {{ series[0].period }}</small>
+          <strong>{{ costDelta !== null ? money(costDelta) : 'Нет точной суммы' }}</strong>
+        </div>
       </div>
-    </div>
-    <p v-if="tariffGrowthExplained" class="notice">
-      Расход снизился с {{ number(series[0].quantity) }} до
-      {{ number(series[1].quantity) }} {{ series[1].unit }}. Рост платы
-      объясняется увеличением тарифа в периоде {{ series[1].period }}.
-    </p>
-    <p v-if="!cards.length">Запрос проверки по этому периоду не требуется.</p>
-  </div>
-  <article v-for="card in cards" :key="card.alert_id" class="panel">
-    <small :class="['status', { 'status-warning': card.queue === 'check_consumption' }]">
-      {{ queueTitles[card.queue] || card.queue }}
-    </small>
-    <h2>{{ card.recommendation }}</h2>
-    <template v-if="card.queue !== 'insufficient_data'">
-      <p v-if="card.priority_rub !== null">
-        Денежный приоритет <b>{{ money(card.priority_rub) }}</b>
+
+      <p v-if="tariffGrowthExplained" class="notice notice-info">
+        Расход снизился с {{ number(series[0].quantity) }} до
+        {{ number(series[1].quantity) }} {{ series[1].unit }}. Рост платы
+        объясняется увеличением тарифа в периоде {{ series[1].period }}.
       </p>
-      <p v-else>
-        Денежный приоритет:
-        <b>{{
-          moneyStatusTitles[card.money_status] ||
-          moneyStatusTitles.incomplete_quantity
-        }}</b>
-      </p>
-    </template>
-    <table v-if="card.signals.length">
-      <thead>
-        <tr>
-          <th>Основание</th>
-          <th>Ориентир</th>
-          <th>Отклонение</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="s in card.signals" :key="s.basis">
-          <td>
-            {{
-              s.basis === 'own_history'
-                ? 'Собственная история'
-                : 'Похожие отделения'
-            }}
-          </td>
-          <td>{{ number(s.expected_quantity) }} {{ card.unit }}</td>
-          <td>{{ money(s.excess_cost_rub) }}</td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-if="card.possible_effect" class="notice">
-      Возможный эффект: {{ money(card.possible_effect.rub_per_month) }} за
-      месяц. {{ card.possible_effect.assumption }}
-    </p>
-    <Button
-      v-if="role === 'regional_manager' && card.queue === 'check_consumption'"
-      label="Запросить проверку"
-      :disabled="busy"
-      @click="request(card)"
-    />
-    <section
-      v-if="role === 'regional_manager'"
-      class="recommendation"
-      aria-label="Рекомендация по карточке"
-    >
-      <Button
-        type="button"
-        label="Получить рекомендацию"
-        severity="secondary"
-        outlined
-        :disabled="recommending"
-        @click="recommend(card)"
+
+      <MonthlyTrendChart
+        v-if="history.length >= 2"
+        :items="history"
+        :active-period="series[1]?.period"
+        :unit="series[1]?.unit"
       />
-      <form class="question" @submit.prevent="recommend(card, question)">
-        <label>
-          Уточняющий вопрос
-          <input v-model="question" type="text" maxlength="500" required />
-        </label>
+
+      <p v-if="!cards.length" class="muted">Запрос проверки по этому периоду не требуется.</p>
+    </div>
+
+    <article v-for="card in cards" :key="card.alert_id" class="alert-card">
+      <Tag
+        :value="queueTitles[card.queue] || card.queue"
+        :severity="queueSeverities[card.queue] || 'info'"
+        class="alert-tag"
+      />
+      <h3>{{ card.recommendation }}</h3>
+
+      <template v-if="card.queue !== 'insufficient_data'">
+        <p v-if="card.priority_rub !== null" class="priority-line">
+          Денежный приоритет: <b>{{ money(card.priority_rub) }}</b>
+        </p>
+        <p v-else class="priority-line">
+          Денежный приоритет:
+          <b>{{ moneyStatusTitles[card.money_status] || moneyStatusTitles.incomplete_quantity }}</b>
+        </p>
+      </template>
+
+      <SignalComparisonChart
+        v-if="card.signals.length || series.length === 2"
+        :unit="card.unit || series[1]?.unit"
+        :actual-label="`Факт (${series[1]?.period})`"
+        :actual-quantity="card.actual_quantity ?? series[1]?.quantity"
+        :previous-label="`Прошлый месяц (${series[0]?.period})`"
+        :previous-quantity="series[0]?.quantity"
+        :signals="card.signals"
+      />
+
+      <div v-if="card.signals.length" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Основание</th>
+              <th>Ориентир</th>
+              <th>Отклонение</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in card.signals" :key="s.basis">
+              <td>{{ s.basis === 'own_history' ? 'Собственная история' : 'Похожие отделения' }}</td>
+              <td>{{ number(s.expected_quantity) }} {{ card.unit }}</td>
+              <td>{{ money(s.excess_cost_rub) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p v-if="card.possible_effect" class="notice">
+        Возможный эффект: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
+        {{ formatTextNumbers(card.possible_effect.assumption) }}
+      </p>
+
+      <div class="alert-actions">
         <Button
-          type="submit"
-          label="Задать вопрос"
+          v-if="role === 'regional_manager' && card.queue === 'check_consumption'"
+          label="Запросить проверку"
+          :disabled="busy"
+          @click="request(card)"
+        />
+      </div>
+
+      <section
+        v-if="role === 'regional_manager'"
+        class="recommendation"
+        aria-label="Рекомендация по карточке"
+      >
+        <Button
+          type="button"
+          label="Получить рекомендацию"
           severity="secondary"
           outlined
-          :disabled="recommending || !question.trim()"
+          size="small"
+          :disabled="recommending"
+          @click="recommend(card)"
         />
-      </form>
-      <p v-if="recommendationError" role="alert">{{ recommendationError }}</p>
-      <div role="status">
-        <p v-if="recommending">Получаю ответ…</p>
-        <template v-else-if="recommendation">
-          <small v-if="recommendation.source === 'llm'">Ответ DeepSeek</small>
-          <p v-else>Сейчас доступна рекомендация по правилам.</p>
-          <p
-            v-if="
-              recommendation.source === 'llm' ||
-              recommendation.answer !== card.recommendation
-            "
-            class="recommendation-answer"
-          >
-            {{ recommendation.answer }}
-          </p>
-        </template>
-      </div>
-    </section>
-  </article>
+        <form class="question" @submit.prevent="recommend(card, question)">
+          <label>
+            Уточняющий вопрос
+            <InputText v-model="question" maxlength="500" placeholder="Уточните причину или действие…" required />
+          </label>
+          <Button
+            type="submit"
+            label="Задать вопрос"
+            severity="secondary"
+            outlined
+            size="small"
+            :disabled="recommending || !question.trim()"
+          />
+        </form>
+        <p v-if="recommendationError" class="notice notice-error" role="alert">{{ recommendationError }}</p>
+        <div role="status">
+          <p v-if="recommending" class="muted">Получаю ответ…</p>
+          <template v-else-if="recommendation">
+            <small v-if="recommendation.source === 'llm'">Ответ DeepSeek</small>
+            <p v-else class="muted">Сейчас доступна рекомендация по правилам.</p>
+            <p
+              v-if="recommendation.source === 'llm' || recommendation.answer !== card.recommendation"
+              class="recommendation-answer"
+            >
+              {{ recommendation.answer }}
+            </p>
+          </template>
+        </div>
+      </section>
+    </article>
+  </div>
 </template>
 
 <style scoped>
+.branch-analytics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+}
+.alert-card {
+  padding: 18px;
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.alert-tag {
+  margin-bottom: 10px;
+}
+.alert-card h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+.priority-line {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.alert-actions {
+  margin-top: 12px;
+}
 .recommendation {
-  border-top: 1px solid #e3e9e2;
+  border-top: 1px solid var(--stroke);
   margin-top: 16px;
-  padding-top: 12px;
+  padding-top: 14px;
 }
 .question {
   display: flex;
-  align-items: end;
+  align-items: flex-end;
   flex-wrap: wrap;
-  gap: 0 12px;
-  margin-bottom: 12px;
+  gap: 8px 12px;
+  margin: 10px 0;
 }
 .question label {
-  flex: 1 1 18rem;
-  margin: 0 0 8px;
+  flex: 1 1 16rem;
+  margin: 0;
+}
+.question :deep(input) {
+  width: 100%;
 }
 .recommendation-answer {
-  margin-top: 6px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--blue-soft);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }

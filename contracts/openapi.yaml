@@ -107,6 +107,104 @@ paths:
                 properties:
                   deleted: { type: boolean }
         "401": { $ref: "#/components/responses/Error401" }
+  /assistant/chats:
+    get:
+      operationId: assistantChats
+      summary: Именованные чаты владельца с текущими правами
+      responses:
+        "200":
+          description: Чаты от новых к старым
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/AssistantChat" } }
+    post:
+      operationId: createAssistantChat
+      summary: Создать собственный чат (не более 32)
+      responses:
+        "200":
+          description: Новый чат
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantChat" }
+        "409": { $ref: "#/components/responses/Error409" }
+  /assistant/chats/{chat}:
+    get:
+      operationId: assistantChat
+      parameters:
+        - { name: chat, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Сохранённая переписка с историческими источниками
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantChat" }
+        "404": { $ref: "#/components/responses/Error404" }
+    patch:
+      operationId: renameAssistantChat
+      parameters:
+        - { name: chat, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Переименованный чат
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantChat" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/Error409" }
+    delete:
+      operationId: deleteAssistantChat
+      parameters:
+        - { name: chat, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Чат удалён
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: false, required: [deleted], properties: { deleted: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error404" }
+  /assistant/chats/{chat}/messages:
+    post:
+      operationId: assistantChatAsk
+      summary: Продолжить чат с контекстом открытой страницы
+      parameters:
+        - { name: chat, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: stream, in: query, schema: { type: string, enum: ["1"] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 1200 }
+                model: { type: string, maxLength: 60 }
+                context:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    section: { type: string, enum: ["", Реестр, Учёт, Эксплуатация, Аналитика, Администрирование] }
+                    branch_id: { type: string, description: "Пусто — все доступные отделения" }
+                    resource_id: { type: string, maxLength: 80, description: "Пусто — все ресурсы" }
+                    period: { type: string, pattern: '^(|\d{4}-\d{2})$', description: "Пусто — текущий месяц по Москве" }
+      responses:
+        "200": { $ref: "#/paths/~1branches~1{branch}~1assistant/post/responses/200" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/Error409" }
   /assistant/models:
     get:
       operationId: assistantModels
@@ -186,6 +284,14 @@ paths:
                         id: { type: string, enum: [calculation, alerts, works, branches, network, prepare_work, prepare_assignment, prepare_transition] }
                         title: { type: string }
                         key: { type: string }
+                        context:
+                          type: object
+                          required: [branch_id, resource_id, period]
+                          additionalProperties: false
+                          properties:
+                            branch_id: { type: string }
+                            resource_id: { type: string }
+                            period: { type: string }
                         display: { description: "Названия работ только для UI; внешней модели не передаются" }
                         data: { description: "Результат инструмента: расчёт, массив отклонений или сводка работ" }
         "400": { $ref: "#/components/responses/Error400" }
@@ -1449,6 +1555,24 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    AssistantChat:
+      type: object
+      additionalProperties: false
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 80 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        turns:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [question, reply]
+            properties:
+              question: { type: string }
+              reply: { $ref: "#/paths/~1branches~1{branch}~1assistant/post/responses/200/content/application~1json/schema" }
     AssistantSettings:
       type: object
       additionalProperties: false
