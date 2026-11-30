@@ -37,6 +37,72 @@ const names = {
   completed: "Завершена",
   cancelled: "Отменена",
 };
+const today = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" }).format(
+    new Date(),
+  );
+const dateLabel = (value) =>
+  value
+    ? new Intl.DateTimeFormat("ru-RU", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(value + "T12:00:00Z"))
+    : "Без срока";
+const feedback = ref("");
+const reminderLimit = ref(30);
+const assigneeNames = computed(() =>
+  [...new Set(works.value.map((w) => w.assignee).filter(Boolean))].sort(),
+);
+watch([scope, status, query], () => {
+  reminderLimit.value = 30;
+});
+const lateWorks = computed(() =>
+  filtered.value
+    .filter(overdue)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date)),
+);
+const upcomingWorks = computed(() =>
+  filtered.value
+    .filter(
+      (w) =>
+        w.due_date >= today() && !["completed", "cancelled"].includes(w.status),
+    )
+    .sort((a, b) => a.due_date.localeCompare(b.due_date)),
+);
+const calendarCells = computed(() => {
+  if (!/^\d{4}-\d{2}$/.test(month.value)) return [];
+  const [year, m] = month.value.split("-").map(Number);
+  const offset = (new Date(Date.UTC(year, m - 1, 1)).getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((offset + count) / 7) * 7 }, (_, i) => {
+    const day = i - offset + 1;
+    return day > 0 && day <= count
+      ? `${month.value}-${String(day).padStart(2, "0")}`
+      : null;
+  });
+});
+const pickedDay = ref("");
+const monthWorks = computed(() =>
+  filtered.value
+    .filter(
+      (w) =>
+        w.due_date?.startsWith(month.value) &&
+        (!pickedDay.value || w.due_date === pickedDay.value),
+    )
+    .sort((a, b) => a.due_date.localeCompare(b.due_date)),
+);
+watch(month, () => {
+  pickedDay.value = "";
+});
+function moveMonth(delta) {
+  const [y, m] = month.value.split("-").map(Number);
+  if (!y || !m) return;
+  month.value = new Date(Date.UTC(y, m - 1 + delta, 1))
+    .toISOString()
+    .slice(0, 7);
+}
 const canPlan = computed(() =>
   ["operations", "admin", "branch_manager"].includes(props.role),
 );
@@ -77,15 +143,6 @@ const filteredReminders = computed(() => {
 watch([scope, status, query], () => {
   page.value = 1;
 });
-const days = computed(() =>
-  [
-    ...new Set(
-      filtered.value
-        .filter((w) => w.due_date?.startsWith(month.value))
-        .map((w) => w.due_date),
-    ),
-  ].sort(),
-);
 const availableContractors = computed(() =>
   contractors.value.filter(
     (c) =>
@@ -101,6 +158,7 @@ async function load() {
     api("/contractors"),
   ]);
   works.value = list;
+  page.value = Math.min(page.value, pageCount.value);
   reminders.value = notes;
   contractors.value = people;
   forms.value = Object.fromEntries(
@@ -119,8 +177,10 @@ async function load() {
       list.find((w) => w.work_id === selected.value.work_id) || null;
 }
 async function run(action) {
+  if (busy.value) return;
   busy.value = true;
   error.value = "";
+  feedback.value = "";
   try {
     await action();
     await load();
@@ -131,6 +191,9 @@ async function run(action) {
   }
 }
 async function open(w) {
+  if (!w) return;
+  error.value = "";
+  feedback.value = "";
   selected.value = w;
   const k = w.current_calculation_ref;
   if (k?.resource_id && k?.period) {
@@ -185,11 +248,20 @@ const transition = (w, target) =>
 async function create() {
   if (!scope.value) return;
   await run(async () => {
-    await api(branchPath(scope.value) + "/planned-works", {
+    const work = await api(branchPath(scope.value) + "/planned-works", {
       method: "POST",
       body: plan.value,
     });
     showPlan.value = false;
+    plan.value = {
+      title: "",
+      work_type: "maintenance",
+      assignee: "",
+      due_date: "",
+      contractor_id: "",
+    };
+    selected.value = work;
+    feedback.value = "Работа создана";
   });
 }
 function applyDraft(draft) {
@@ -213,6 +285,7 @@ onMounted(() => {
 </script>
 <template>
   <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+  <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
   <section class="panel">
     <div class="fields">
       <label
@@ -247,7 +320,11 @@ onMounted(() => {
         v-if="canPlan"
         label="Запланировать работу"
         :disabled="!scope || busy"
-        @click="showPlan = !showPlan"
+        @click="
+          error = '';
+          feedback = '';
+          showPlan = true;
+        "
       /><Button
         label="Обновить"
         :disabled="busy"
@@ -272,49 +349,70 @@ onMounted(() => {
       </button>
     </div>
   </section>
-  <form v-if="showPlan && scope" class="panel fields" @submit.prevent="create">
-    <h2>Новая работа: {{ branchName(scope) }}</h2>
-    <label
-      >Название<input v-model="plan.title" required maxlength="500"
-    /></label>
-    <label
-      >Вид<select
-        v-model="plan.work_type"
-        required
-        @change="plan.contractor_id = ''"
+  <Dialog
+    v-model:visible="showPlan"
+    modal
+    header="Запланировать работу"
+    :style="{ width: '44rem', maxWidth: '95vw' }"
+    :closable="!busy"
+    :close-on-escape="!busy"
+  >
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+    <form v-if="scope" class="planning-form" @submit.prevent="create">
+      <h2>Новая работа: {{ branchName(scope) }}</h2>
+      <label
+        >Название<input v-model="plan.title" required maxlength="500"
+      /></label>
+      <label
+        >Вид<select
+          v-model="plan.work_type"
+          required
+          @change="plan.contractor_id = ''"
+        >
+          <option
+            v-for="t in catalog?.work_types || []"
+            :key="t.id"
+            :value="t.id"
+          >
+            {{ t.name }}
+          </option>
+        </select></label
       >
-        <option
-          v-for="t in catalog?.work_types || []"
-          :key="t.id"
-          :value="t.id"
-        >
-          {{ t.name }}
-        </option>
-      </select></label
-    >
-    <label v-if="role === 'operations'"
-      >Исполнитель<input
-        v-model="plan.assignee"
-        maxlength="200"
-        placeholder="Можно назначить позже"
-    /></label>
-    <label>Срок<input type="date" v-model="plan.due_date" required /></label>
-    <label
-      >Подрядчик<select v-model="plan.contractor_id">
-        <option value="">Без подрядчика</option>
-        <option
-          v-for="c in availableContractors"
-          :key="c.contractor_id"
-          :value="c.contractor_id"
-        >
-          {{ c.name }}
-        </option>
-      </select></label
-    >
-    <Button type="submit" label="Создать работу" :disabled="busy" />
-  </form>
+      <label v-if="role === 'operations'"
+        >Исполнитель<input
+          v-model="plan.assignee"
+          list="operation-assignees"
+          maxlength="200"
+          placeholder="Можно назначить позже"
+      /></label>
+      <label>Срок<input type="date" v-model="plan.due_date" required /></label>
+      <label
+        >Подрядчик<select v-model="plan.contractor_id">
+          <option value="">Без подрядчика</option>
+          <option
+            v-for="c in availableContractors"
+            :key="c.contractor_id"
+            :value="c.contractor_id"
+          >
+            {{ c.name }}
+          </option>
+        </select></label
+      >
+      <Button type="submit" label="Создать работу" :disabled="busy" />
+      <Button
+        type="button"
+        label="Отмена"
+        severity="secondary"
+        :disabled="busy"
+        @click="showPlan = false"
+      />
+    </form>
+  </Dialog>
   <section v-if="view === 'journal'" class="panel">
     <p>{{ filtered.length }} работ</p>
+    <p v-if="!filtered.length">
+      Работ по выбранным фильтрам нет. Измените отделение, статус или поиск.
+    </p>
     <button
       v-for="w in pageWorks"
       :key="w.work_id"
@@ -325,7 +423,7 @@ onMounted(() => {
       ><span>{{ branchName(w.branch_id) }}</span
       ><span>{{ names[w.status] }}</span
       ><span :class="{ late: overdue(w) }"
-        >{{ w.due_date || "Без срока"
+        >{{ dateLabel(w.due_date)
         }}{{ overdue(w) ? " — просрочено" : "" }}</span
       >
     </button>
@@ -336,58 +434,114 @@ onMounted(() => {
     </nav>
   </section>
   <section v-if="view === 'calendar'" class="panel">
-    <label>Месяц<input type="month" v-model="month" /></label>
-    <section v-for="day in days" :key="day">
-      <h3>{{ day }}</h3>
+    <div class="calendar-toolbar">
+      <Button
+        label="Предыдущий месяц"
+        severity="secondary"
+        @click="moveMonth(-1)"
+      />
+      <label>Месяц<input type="month" v-model="month" /></label>
+      <Button
+        label="Следующий месяц"
+        severity="secondary"
+        @click="moveMonth(1)"
+      />
+    </div>
+    <div class="calendar-grid" aria-label="Календарь сроков">
+      <span
+        v-for="day in ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']"
+        :key="day"
+        class="weekday"
+        >{{ day }}</span
+      >
+      <template v-for="(day, index) in calendarCells" :key="index">
+        <button
+          v-if="day"
+          type="button"
+          :class="{ today: day === today(), chosen: day === pickedDay }"
+          :aria-pressed="day === pickedDay"
+          :aria-label="
+            dateLabel(day) +
+            ', работ: ' +
+            filtered.filter((w) => w.due_date === day).length
+          "
+          @click="pickedDay = pickedDay === day ? '' : day"
+        >
+          <strong>{{ Number(day.slice(-2)) }}</strong>
+          <small v-if="filtered.some((w) => w.due_date === day)"
+            >{{
+              filtered.filter((w) => w.due_date === day).length
+            }}
+            работ</small
+          >
+        </button>
+        <span v-else class="calendar-blank" />
+      </template>
+    </div>
+    <h3>{{ pickedDay ? dateLabel(pickedDay) : "Работы за месяц" }}</h3>
+    <button v-if="pickedDay" class="quiet-button" @click="pickedDay = ''">
+      Показать весь месяц
+    </button>
+    <section>
       <button
-        v-for="w in filtered.filter((w) => w.due_date === day)"
+        v-for="w in monthWorks"
         :key="w.work_id"
         class="work-row"
         @click="open(w)"
       >
-        {{ w.title || "Проверка расхода" }} — {{ branchName(w.branch_id) }} —
+        {{ dateLabel(w.due_date) }} — {{ w.title || "Проверка расхода" }} —
+        {{ branchName(w.branch_id) }} —
         {{ names[w.status] }}
       </button>
     </section>
-    <p v-if="!days.length">В этом месяце работ со сроком нет.</p>
+    <p v-if="!monthWorks.length">На выбранные даты работ нет.</p>
   </section>
   <section v-if="view === 'reminders'" class="panel">
     <h2>Просроченные работы</h2>
     <button
-      v-for="w in filtered.filter(overdue)"
+      v-for="w in lateWorks.slice(0, reminderLimit)"
       :key="w.work_id"
       class="work-row"
       @click="open(w)"
     >
-      {{ w.due_date }} — {{ w.title || "Проверка расхода" }} —
+      {{ dateLabel(w.due_date) }} — {{ w.title || "Проверка расхода" }} —
       {{ branchName(w.branch_id) }}
     </button>
+    <p v-if="!lateWorks.length">Просроченных работ нет.</p>
     <h2>Ближайшие сроки</h2>
     <button
-      v-for="w in filtered
-        .filter(
-          (w) =>
-            w.due_date &&
-            !overdue(w) &&
-            !['completed', 'cancelled'].includes(w.status),
-        )
-        .sort((a, b) => a.due_date.localeCompare(b.due_date))"
+      v-for="w in upcomingWorks.slice(0, reminderLimit)"
       :key="w.work_id"
       class="work-row"
       @click="open(w)"
     >
-      {{ w.due_date }} — {{ w.title || "Проверка расхода" }} —
+      {{ dateLabel(w.due_date) }} — {{ w.title || "Проверка расхода" }} —
       {{ branchName(w.branch_id) }}
     </button>
+    <p v-if="!upcomingWorks.length">Предстоящих сроков нет.</p>
     <h2>Напоминания по работам</h2>
     <button
-      v-for="r in filteredReminders"
+      v-for="r in filteredReminders.slice(0, reminderLimit)"
       :key="r.reminder_id"
       class="work-row"
       @click="open(works.find((w) => w.work_id === r.work_id))"
     >
-      {{ r.scheduled_on }} — {{ r.title }} — {{ branchName(r.branch_id) }}
+      {{ dateLabel(r.scheduled_on) }} — {{ r.title || "Проверка расхода" }} —
+      {{ branchName(r.branch_id) }}
     </button>
+    <p v-if="!filteredReminders.length">Ожидающих напоминаний нет.</p>
+    <Button
+      v-if="
+        Math.max(
+          lateWorks.length,
+          upcomingWorks.length,
+          filteredReminders.length,
+        ) > reminderLimit
+      "
+      label="Показать ещё"
+      severity="secondary"
+      @click="reminderLimit += 30"
+    />
   </section>
   <Dialog
     :visible="!!selected"
@@ -397,7 +551,8 @@ onMounted(() => {
     @update:visible="selected = null"
   >
     <section v-if="selected" aria-label="Карточка работы">
-      <Button label="Закрыть карточку" @click="selected = null" />
+      <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+      <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
       <h2>{{ selected.title || "Проверка расхода" }}</h2>
       <p>{{ branchName(selected.branch_id) }} — {{ names[selected.status] }}</p>
       <p>{{ selected.original_basis?.recommendation }}</p>
@@ -418,7 +573,7 @@ onMounted(() => {
       >
       <p>
         Исполнитель: {{ selected.assignee || "Не назначен" }}. Срок:
-        {{ selected.due_date || "Не назначен" }}
+        {{ dateLabel(selected.due_date) }}
       </p>
       <p v-if="selected.contractor_id">
         Подрядчик:
@@ -431,12 +586,13 @@ onMounted(() => {
       <template v-if="role === 'operations'"
         ><form
           v-if="['requested', 'assigned'].includes(selected.status)"
-          class="fields"
+          class="planning-form"
           @submit.prevent="assign(selected)"
         >
           <label
             >Исполнитель<input
               v-model="forms[selected.work_id].assignee"
+              list="operation-assignees"
               required
               maxlength="200" /></label
           ><label
@@ -462,6 +618,7 @@ onMounted(() => {
             </select></label
           >
           <Button
+            type="button"
             label="Сохранить подрядчика"
             :disabled="busy"
             @click="setContractor(selected)"
@@ -469,7 +626,7 @@ onMounted(() => {
         </form>
         <div
           v-if="!['completed', 'cancelled'].includes(selected.status)"
-          class="fields"
+          class="planning-form"
         >
           <label
             >Результат или причина отмены<textarea
@@ -494,6 +651,9 @@ onMounted(() => {
       ></template>
     </section>
   </Dialog>
+  <datalist id="operation-assignees">
+    <option v-for="name in assigneeNames" :key="name" :value="name" />
+  </datalist>
 </template>
 <style scoped>
 .tabs {
@@ -539,7 +699,82 @@ textarea {
 .fields h2 {
   width: 100%;
 }
+.planning-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  align-items: end;
+}
+.planning-form h2,
+.planning-form label:first-of-type {
+  grid-column: 1/-1;
+}
+.planning-form label {
+  margin: 0;
+}
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0 24px;
+}
+.calendar-grid button {
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+}
+.calendar-grid button:hover {
+  background: var(--blue-soft);
+}
+.calendar-grid button.chosen {
+  background: var(--blue-selected);
+  border-color: var(--accent);
+}
+.calendar-grid button.today strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.calendar-grid small {
+  color: var(--accent);
+}
+.weekday {
+  text-align: center;
+  color: var(--muted);
+  padding: 6px;
+}
+.work-row:focus-visible,
+.calendar-grid button:focus-visible,
+.tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 @media (max-width: 700px) {
+  .planning-form {
+    grid-template-columns: 1fr;
+  }
+  .calendar-grid {
+    gap: 3px;
+  }
+  .calendar-grid button {
+    min-height: 62px;
+    padding: 6px;
+    font-size: 12px;
+  }
   .work-row {
     align-items: flex-start;
     flex-direction: column;
