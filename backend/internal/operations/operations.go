@@ -24,14 +24,32 @@ var migrationFiles embed.FS
 var Migrations = migrate.MustLoad("operations", migrationFiles)
 
 type Work struct {
-	ID       string          `json:"work_id"`
-	BranchID string          `json:"branch_id"`
-	AlertID  string          `json:"alert_id"`
-	Basis    analytics.Alert `json:"original_basis"`
-	Current  metering.Key    `json:"current_calculation_ref"`
-	Status   string          `json:"status"`
-	Assignee *string         `json:"assignee"`
-	DueDate  *string         `json:"due_date"`
+	Title        string          `json:"title"`
+	WorkType     *string         `json:"work_type"`
+	ContractorID *string         `json:"contractor_id"`
+	Result       string          `json:"result"`
+	ExternalID   *string         `json:"external_id"`
+	CompletedOn  *string         `json:"completed_on"`
+	ID           string          `json:"work_id"`
+	BranchID     string          `json:"branch_id"`
+	AlertID      string          `json:"alert_id"`
+	Basis        analytics.Alert `json:"original_basis"`
+	Current      metering.Key    `json:"current_calculation_ref"`
+	Status       string          `json:"status"`
+	Assignee     *string         `json:"assignee"`
+	DueDate      *string         `json:"due_date"`
+}
+
+func (w Work) MarshalJSON() ([]byte, error) {
+	type plain Work
+	if w.Current.ResourceID != "" {
+		return json.Marshal(plain(w))
+	}
+	return json.Marshal(struct {
+		plain
+		Basis   any `json:"original_basis"`
+		Current any `json:"current_calculation_ref"`
+	}{plain: plain(w)})
 }
 
 type Manager interface {
@@ -47,12 +65,12 @@ type Service struct {
 	Insights analytics.Reader
 }
 
-const columns = "work_id,branch_id,alert_id,original_basis,status,assignee,due_date::text"
+const columns = "work_id,branch_id,COALESCE(alert_id,''),original_basis,status,assignee,due_date::text,title,work_type,contractor_id,result,external_id,completed_on::text"
 
 func scan(row interface{ Scan(...any) error }) (Work, error) {
 	var w Work
 	var raw []byte
-	err := row.Scan(&w.ID, &w.BranchID, &w.AlertID, &raw, &w.Status, &w.Assignee, &w.DueDate)
+	err := row.Scan(&w.ID, &w.BranchID, &w.AlertID, &raw, &w.Status, &w.Assignee, &w.DueDate, &w.Title, &w.WorkType, &w.ContractorID, &w.Result, &w.ExternalID, &w.CompletedOn)
 	if err != nil {
 		return w, err
 	}
@@ -137,5 +155,5 @@ func (s Service) Assign(ctx context.Context, branch, id, assignee, date string) 
 	if _, err := time.Parse(time.DateOnly, date); err != nil || strings.TrimSpace(assignee) == "" {
 		return Work{}, metering.ErrInvalid
 	}
-	return scan(s.DB.QueryRowContext(ctx, "UPDATE work_orders SET assignee=$3,due_date=$4,status='assigned' WHERE branch_id=$1 AND work_id=$2::uuid RETURNING "+columns, branch, id, strings.TrimSpace(assignee), date))
+	return scan(s.DB.QueryRowContext(ctx, "UPDATE work_orders SET assignee=$3,due_date=$4,status='assigned' WHERE branch_id=$1 AND work_id=$2::uuid AND status IN ('requested','assigned') RETURNING "+columns, branch, id, strings.TrimSpace(assignee), date))
 }

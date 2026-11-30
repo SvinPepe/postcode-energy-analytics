@@ -26,10 +26,10 @@ const sections = {
 }
 const roleSections = {
   employee: ['Реестр', 'Учёт'],
-  branch_manager: ['Реестр', 'Учёт', analyticsSection],
+  branch_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
   regional_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
   operations: ['Реестр', 'Учёт', worksSection],
-  admin: ['Реестр', 'Учёт'],
+  admin: ['Реестр', 'Учёт', worksSection],
 }
 const account = ref(null),
   branches = ref([]),
@@ -270,6 +270,7 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :catalog="catalog"
         :initial-branch="registryBranch"
         :can-administer="account.can_administer"
         :role="account.role"
