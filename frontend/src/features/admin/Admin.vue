@@ -6,6 +6,7 @@ import AccessEditor from './AccessEditor.vue'
 import BranchEditor from './BranchEditor.vue'
 import CatalogEditor from './CatalogEditor.vue'
 import TariffEditor from './TariffEditor.vue'
+import AISettings from './AISettings.vue'
 import './admin.css'
 
 const props = defineProps(['branches', 'catalog', 'refreshDirectory'])
@@ -15,6 +16,7 @@ const panels = [
   ['access', 'Доступ'],
   ['catalog', 'Справочники'],
   ['tariffs', 'Тарифы'],
+  ['ai', 'ИИ'],
 ]
 const panel = ref('branches')
 const users = ref([])
@@ -94,6 +96,7 @@ watch(panel, (value) => {
       :catalog="catalog"
       :refresh-directory="refreshDirectory"
     />
+    <AISettings v-else-if="panel === 'ai'" />
     <TariffEditor v-else :regions="regions" :resources="catalog.resources" />
   </section>
 </template>

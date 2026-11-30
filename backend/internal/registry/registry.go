@@ -207,6 +207,7 @@ type Action string
 
 const (
 	Read       Action = "read"
+	Explain    Action = "explain"
 	Record     Action = "record"
 	Request    Action = "request"
 	Assign     Action = "assign"
@@ -225,7 +226,7 @@ func (a Actor) Allows(action Action, branch string) bool {
 		return true
 	case Record:
 		return a.Role == "employee"
-	case Request:
+	case Request, Explain:
 		return a.Role == "regional_manager"
 	case Assign:
 		return a.Role == "operations"

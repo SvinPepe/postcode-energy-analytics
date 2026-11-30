@@ -66,6 +66,12 @@ func validTransition(from, to string) bool {
 }
 
 func (s Service) Plan(ctx context.Context, branch string, p PlanInput) (Work, error) {
+	return s.PlanOnce(ctx, branch, uuid.NewString(), p)
+}
+func (s Service) PlanOnce(ctx context.Context, branch, id string, p PlanInput) (Work, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return Work{}, metering.ErrInvalid
+	}
 	p.Title = strings.TrimSpace(p.Title)
 	p.Assignee = strings.TrimSpace(p.Assignee)
 	if len(p.Title) == 0 || utf8.RuneCountInString(p.Title) > 500 || utf8.RuneCountInString(p.Assignee) > 200 {
@@ -86,10 +92,20 @@ func (s Service) Plan(ctx context.Context, branch string, p PlanInput) (Work, er
 	if p.Assignee != "" {
 		status = "assigned"
 	}
-	return scan(s.DB.QueryRowContext(ctx, `INSERT INTO work_orders(work_id,branch_id,original_basis,title,work_type,assignee,due_date,contractor_id,status) VALUES(gen_random_uuid(),$1,'{}',$2,$3,NULLIF($4,''),$5,NULLIF($6,''),$7) RETURNING `+columns, branch, p.Title, p.WorkType, p.Assignee, p.DueDate, p.ContractorID, status))
+	w, err := scan(s.DB.QueryRowContext(ctx, `INSERT INTO work_orders(work_id,branch_id,original_basis,title,work_type,assignee,due_date,contractor_id,status) VALUES($8::uuid,$1,'{}',$2,$3,NULLIF($4,''),$5,NULLIF($6,''),$7) ON CONFLICT(work_id) DO NOTHING RETURNING `+columns, branch, p.Title, p.WorkType, p.Assignee, p.DueDate, p.ContractorID, status, id))
+	if err == sql.ErrNoRows {
+		return s.Get(ctx, branch, id)
+	}
+	return w, err
 }
 
 func (s Service) Transition(ctx context.Context, branch, id string, p TransitionInput) (Work, error) {
+	return s.transition(ctx, branch, id, p, nil)
+}
+func (s Service) TransitionIf(ctx context.Context, branch, id string, p TransitionInput, before Work) (Work, error) {
+	return s.transition(ctx, branch, id, p, &before)
+}
+func (s Service) transition(ctx context.Context, branch, id string, p TransitionInput, before *Work) (Work, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Work{}, metering.ErrInvalid
 	}
@@ -102,7 +118,13 @@ func (s Service) Transition(ctx context.Context, branch, id string, p Transition
 		return Work{}, err
 	}
 	defer tx.Rollback()
-	w, err := scan(tx.QueryRowContext(ctx, `UPDATE work_orders SET status=$3,result=$4,completed_on=CASE WHEN $3='completed' THEN CURRENT_DATE ELSE NULL END WHERE branch_id=$1 AND work_id=$2::uuid AND status=$5 RETURNING `+columns, branch, id, p.Status, p.Result, p.From))
+	query := `UPDATE work_orders SET status=$3,result=$4,completed_on=CASE WHEN $3='completed' THEN CURRENT_DATE ELSE NULL END WHERE branch_id=$1 AND work_id=$2::uuid AND status=$5`
+	args := []any{branch, id, p.Status, p.Result, p.From}
+	if before != nil {
+		query += ` AND assignee IS NOT DISTINCT FROM $6 AND due_date IS NOT DISTINCT FROM $7::date AND contractor_id IS NOT DISTINCT FROM $8 AND result=$9`
+		args = append(args, before.Assignee, before.DueDate, before.ContractorID, before.Result)
+	}
+	w, err := scan(tx.QueryRowContext(ctx, query+" RETURNING "+columns, args...))
 	if err == sql.ErrNoRows {
 		return Work{}, metering.ErrConflict
 	}

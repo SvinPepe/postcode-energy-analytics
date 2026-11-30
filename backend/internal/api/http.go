@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/assistant"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
@@ -30,15 +31,20 @@ type Resetter interface {
 }
 
 type Server struct {
-	Auth     Authenticator
-	Registry registry.Repository
-	Admin    registry.AdminRepository
-	Usage    metering.Service
-	Tariffs  metering.TariffAdmin
-	Insights analytics.Reader
-	Overview analytics.OverviewReader
-	Works    operations.Manager
-	Demo     Resetter
+	Auth          Authenticator
+	Registry      registry.Repository
+	Admin         registry.AdminRepository
+	Usage         metering.Service
+	Tariffs       metering.TariffAdmin
+	Insights      analytics.Reader
+	Overview      analytics.OverviewReader
+	Assistant     analytics.Assistant
+	Copilot       assistant.Service
+	Conversations *assistant.Memory
+	AIRuntime     *assistant.Runtime
+	AIActions     *assistant.Actions
+	Works         operations.Manager
+	Demo          Resetter
 }
 
 type handler func(context.Context, registry.Actor, *http.Request) (any, error)
@@ -207,6 +213,7 @@ func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.
 
 func (s Server) Routes(mux *http.ServeMux) {
 	s.planningRoutes(mux)
+	s.assistantRoutes(mux)
 	const root = "/api/v1"
 	const branch = root + "/branches/{branch}"
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
