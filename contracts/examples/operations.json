@@ -1,0 +1,30 @@
+{
+  "input": {
+    "title": "Проверка вентиляции",
+    "work_type": "maintenance",
+    "due_date": "2026-12-03",
+    "assignee": "Дежурный инженер",
+    "contractor_id": ""
+  },
+  "work": {
+    "work_id": "00000000-0000-4000-8000-000000000099",
+    "branch_id": "branch-a",
+    "alert_id": "",
+    "original_basis": null,
+    "current_calculation_ref": null,
+    "status": "assigned",
+    "assignee": "Дежурный инженер",
+    "due_date": "2026-12-03",
+    "title": "Проверка вентиляции",
+    "work_type": "maintenance",
+    "contractor_id": null,
+    "result": "",
+    "external_id": null,
+    "completed_on": null
+  },
+  "transition": {
+    "from_status": "in_progress",
+    "status": "completed",
+    "result": "Вентиляция проверена, фильтр заменён."
+  }
+}

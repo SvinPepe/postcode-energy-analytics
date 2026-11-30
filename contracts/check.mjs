@@ -65,3 +65,8 @@ response('calculation', { ...bOct, meters: [{ ...bOct.meters[0], counter_events:
 console.log(
   'OpenAPI и примеры карточек, расчётов А/Б, замера, заявки и административных форм прошли проверку.',
 )
+
+const plannedWork = await example('operations')
+request('planWork', plannedWork.input)
+response('planWork', plannedWork.work)
+request('transitionWork', plannedWork.transition)

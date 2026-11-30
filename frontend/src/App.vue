@@ -26,10 +26,10 @@ const sections = {
 }
 const roleSections = {
   employee: ['Реестр', 'Учёт'],
-  branch_manager: ['Реестр', 'Учёт', analyticsSection],
+  branch_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
   regional_manager: ['Реестр', 'Учёт', analyticsSection, worksSection],
   operations: ['Реестр', 'Учёт', worksSection],
-  admin: ['Реестр', 'Учёт'],
+  admin: ['Реестр', 'Учёт', worksSection],
 }
 const account = ref(null),
   branches = ref([]),
@@ -48,10 +48,12 @@ const login = ref('manager'),
   error = ref(''),
   busy = ref(false)
 
+const operationsRequest = ref(null)
 const subtitle = computed(() => {
   if (section.value === adminSection) return ''
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value === analyticsSection) return 'Сравнение доступных отделений и ресурсов'
+  if (section.value === worksSection) return 'Работы и сроки по доступным отделениям'
   if (section.value !== 'Реестр') {
     const active = branches.value.find((b) => b.branch_id === selected.value)
     if (!active) return 'Отделение не выбрано'
@@ -73,7 +75,15 @@ async function load() {
   ])
   updateDirectory(list, nextCatalog)
   account.value = actor
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('energy.navigation.' + actor.user_id) || 'null')
+    if (saved && availableSections.value.includes(saved.section)) section.value = saved.section
+    if (saved && list.some(b => b.branch_id === saved.branch)) selected.value = saved.branch
+  } catch { /* A stale navigation preference must not prevent login. */ }
 }
+watch([section, selected], () => {
+  if (account.value) sessionStorage.setItem('energy.navigation.' + account.value.user_id, JSON.stringify({section:section.value,branch:selected.value}))
+})
 function updateDirectory(list, nextCatalog) {
   setCatalog(nextCatalog)
   catalog.value = nextCatalog
@@ -96,10 +106,12 @@ function openRegistryCard(id) {
 function openSection(name, branchId) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
+  if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
   section.value = name
 }
 function openBranchWorks(id) {
   selected.value = id
+  operationsRequest.value = {branch_id:id}
   section.value = worksSection
 }
 watch(section, (next, prev) => {
@@ -126,6 +138,7 @@ async function enter() {
   }
 }
 function logout() {
+  if (account.value) sessionStorage.removeItem('energy.navigation.' + account.value.user_id)
   sessionStorage.removeItem('energy.token')
   account.value = null
   branches.value = []
@@ -233,7 +246,7 @@ onUnmounted(() => {
           v-if="
             branches.length > 1 &&
             !branchWorksView &&
-            !['Реестр', analyticsSection, adminSection].includes(section)
+            !['Реестр', analyticsSection, adminSection, worksSection].includes(section)
           "
           class="branch-selector"
         >
@@ -270,6 +283,10 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :navigation-request="operationsRequest"
+        @navigation-used="operationsRequest = null"
+        :scope-id="account.user_id"
+        :catalog="catalog"
         :initial-branch="registryBranch"
         :can-administer="account.can_administer"
         :role="account.role"

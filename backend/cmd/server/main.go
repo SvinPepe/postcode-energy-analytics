@@ -190,6 +190,9 @@ func prepare(ctx context.Context, pool *sql.DB, archive fsio.FS) error {
 	if err := metering.ImportArchive(ctx, tx, archive); err != nil {
 		return err
 	}
+	if err := operations.ImportArchive(ctx, tx, archive); err != nil {
+		return err
+	}
 	if err := metering.RefreshAll(ctx, tx); err != nil {
 		return err
 	}
