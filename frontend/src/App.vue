@@ -52,6 +52,7 @@ const subtitle = computed(() => {
   if (section.value === adminSection) return ''
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value === analyticsSection) return 'Сравнение доступных отделений и ресурсов'
+  if (section.value === worksSection) return 'Работы и сроки по доступным отделениям'
   if (section.value !== 'Реестр') {
     const active = branches.value.find((b) => b.branch_id === selected.value)
     if (!active) return 'Отделение не выбрано'
@@ -233,7 +234,7 @@ onUnmounted(() => {
           v-if="
             branches.length > 1 &&
             !branchWorksView &&
-            !['Реестр', analyticsSection, adminSection].includes(section)
+            !['Реестр', analyticsSection, adminSection, worksSection].includes(section)
           "
           class="branch-selector"
         >
