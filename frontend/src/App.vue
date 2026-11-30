@@ -51,6 +51,11 @@ const login = ref('manager'),
 const plannedDraft = ref(null)
 const operationsRequest = ref(null)
 const assistantVisible = ref(false)
+const assistantPage = ref({})
+const meteringRequest = ref(null)
+watch(section, () => { assistantPage.value = {} }, {flush:'sync'})
+const assistantContext = computed(() => ({section:section.value, ...assistantPage.value}))
+function setAssistantContext(context) { assistantPage.value = context }
 function openWork(request) {
   openSection(worksSection, request.branch_id)
   operationsRequest.value = request
@@ -114,9 +119,10 @@ function openRegistryCard(id) {
   registryBranch.value = id
   section.value = 'Реестр'
 }
-function openSection(name, branchId) {
+function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
+  if (name === 'Учёт') meteringRequest.value = sourceContext || null
   if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
   section.value = name
 }
@@ -275,7 +281,7 @@ onUnmounted(() => {
           </select>
         </label>
       </div>
-      <Assistant :key="account.user_id" :scope-id="account.user_id" :branches="branches" :branch="selected" :catalog="catalog" :role="account.role" @open="openSection" @work="openWork" @visibility="assistantVisible=$event" />
+      <Assistant :key="account.user_id" :scope-id="account.user_id" :branches="branches" :branch="selected" :page-context="assistantContext" :catalog="catalog" :role="account.role" @open="openSection" @work="openWork" @visibility="assistantVisible=$event" />
       <Admin
         v-if="section === adminSection && account.can_administer"
         :branches="branches"
@@ -292,17 +298,20 @@ onUnmounted(() => {
         :catalog="catalog"
         :scope-id="account.user_id"
         :role="account.role"
+        @context="setAssistantContext"
         @open="(id) => openSection('Учёт', id)"
         @works="(id) => openSection(worksSection, id)"
       />
       <component
         v-else
         :is="sections[section]"
+        @context="setAssistantContext"
         :key="section + selected"
         :branches="branches"
         :branch="selected"
         :draft="plannedDraft"
         :navigation-request="operationsRequest"
+        :assistant-navigation="meteringRequest"
         @navigation-used="operationsRequest = null"
         :scope-id="account.user_id"
         @draft-used="plannedDraft = null"

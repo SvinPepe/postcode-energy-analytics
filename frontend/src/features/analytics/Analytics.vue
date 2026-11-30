@@ -4,7 +4,7 @@ import { api, money, number, resourceTitle } from '../../api'
 import BranchAnalytics from './BranchAnalytics.vue'
 
 const props = defineProps(['branches', 'role', 'catalog', 'scopeId'])
-const emit = defineEmits(['open', 'works'])
+const emit = defineEmits(['open', 'works', 'context'])
 const storageKey = `energy.analytics.${props.scopeId || props.role}`
 let saved = {}
 try {
@@ -40,6 +40,7 @@ const result = ref(null),
 const expanded = ref(''),
   detailResource = ref('water')
 let requestVersion = 0
+watch([expanded,detailResource,selected,period], () => emit('context', {branch_id:expanded.value,resource_id:expanded.value?detailResource.value:(selected.value.length===1?selected.value[0]:''),period:period.value}), {immediate:true,deep:true})
 const order = ['water', 'EL', 'HEAT', 'GAS']
 const resources = computed(() =>
   [...(result.value?.resources || catalogResources)].sort((a, b) => {

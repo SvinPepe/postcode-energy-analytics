@@ -35,6 +35,9 @@ const branchName = (id) =>
 const kind = (id) =>
   props.catalog?.work_types?.find((k) => k.id === id)?.name ||
   'Проверка расхода'
+const resourceName = (id) =>
+  props.catalog?.resources?.find((r) => r.resource_id === id)?.name || 'Ресурс'
+const networkParts = (s) => s.data.resources || [s]
 function value(key, val) {
   return key === 'work_type'
     ? kind(val)
@@ -79,6 +82,10 @@ const actions = () =>
     <template v-for="(s, i) in sources" :key="s.key || s.id + i">
       <details v-if="!s.id.startsWith('prepare_')">
         <summary>{{ s.title }}</summary>
+        <p v-if="s.context" class="source-context">
+          {{ branchName(s.context.branch_id) }},
+          {{ resourceName(s.context.resource_id) }}, {{ s.context.period }}
+        </p>
         <template v-if="s.id === 'calculation'">
           <p v-if="s.data.status === 'unavailable'">{{ s.data.reason }}</p>
           <template v-else
@@ -97,7 +104,7 @@ const actions = () =>
             <button
               type="button"
               class="quiet-button"
-              @click="emit('open', 'Учёт')"
+              @click="emit('open', 'Учёт', s.context?.branch_id, s.context)"
             >
               Открыть учёт
             </button>
@@ -121,9 +128,9 @@ const actions = () =>
             <p>{{ a.recommendation }}</p>
             <p v-for="signal in a.signals" :key="signal.basis">
               {{
-                signal.basis === 'history'
+                ['history','own_history'].includes(signal.basis)
                   ? 'Собственная история'
-                  : signal.basis === 'peers'
+                  : ['peers','similar_branches'].includes(signal.basis)
                     ? 'Похожие отделения'
                     : signal.basis
               }}: ориентир {{ number(signal.expected_quantity) }} {{ a.unit }},
@@ -161,20 +168,41 @@ const actions = () =>
           ><p v-for="b in s.data" :key="b.branch_id">{{ b.name }}</p></template
         >
         <template v-else-if="s.id === 'network'"
-          ><p>
-            Проверены доступные отделения. Отклонений:
-            {{ s.data.alerts?.length || 0 }}.
-          </p>
-          <p v-for="a in s.data.alerts" :key="a.alert_id">
-            {{ branchName(a.branch_id) }}: {{ a.recommendation }}
-          </p>
-          <button
-            class="quiet-button"
-            type="button"
-            @click="emit('open', 'Учёт')"
-          >
-            Проверить показания
-          </button></template
+          ><section v-for="(part, n) in networkParts(s)" :key="n">
+            <h4 v-if="s.data.resources">{{ resourceName(part.title) }}</h4>
+            <p v-if="!part.data.usage?.length">
+              За этот месяц расчётов нет. Это не означает нулевой расход.
+            </p>
+            <p v-for="u in part.data.usage" :key="u.branch_id + u.resource_id">
+              <button
+                type="button"
+                class="quiet-button"
+                @click="emit('open', 'Учёт', u.branch_id)"
+              >
+                {{ branchName(u.branch_id) }}</button
+              >:
+              {{
+                u.quantity == null
+                  ? 'Нет расчёта'
+                  : number(u.quantity) + ' ' + u.unit
+              }},
+              {{
+                u.cost_rub == null
+                  ? 'стоимость не рассчитана'
+                  : number(u.cost_rub) + ' ₽'
+              }}.
+              <span
+                v-if="u.coverage !== 'complete' || u.cost_status !== 'complete'"
+                >Данные неполные.</span
+              >
+            </p>
+            <p v-if="part.data.usage?.length">
+              Отклонений: {{ part.data.alerts?.length || 0 }}.
+            </p>
+            <p v-for="a in part.data.alerts" :key="a.alert_id">
+              {{ branchName(a.branch_id) }}: {{ a.recommendation }}
+            </p>
+          </section></template
         >
       </details>
       <p v-else-if="s.data?.error">{{ s.data.error }}</p>
