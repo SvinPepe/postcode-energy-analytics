@@ -17,9 +17,10 @@ import (
 )
 
 type Model struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Remote bool   `json:"remote"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Remote  bool   `json:"remote"`
+	Default bool   `json:"default,omitempty"`
 }
 type Config struct {
 	ID         string `json:"id"`
@@ -31,14 +32,20 @@ type Config struct {
 	AuthScheme string `json:"auth_scheme,omitempty"`
 }
 type Client struct {
-	Config Config
-	key    string
-	HTTP   *http.Client
+	Config    Config
+	key       string
+	HTTP      *http.Client
+	MaxTokens int
+	Tools     []any
 }
 type Service struct {
 	Clients map[string]Client
 	Order   []string
 	Reserve func(context.Context) (bool, error)
+	Policy  Policy
+	Emit    func(Event)
+	Call    func(context.Context, string, json.RawMessage) (Source, error)
+	Tools   []any
 }
 
 // Config is installed by the operator, never accepted from a chat request.
@@ -86,7 +93,8 @@ func (s Service) Models() []Model {
 	result := []Model{{ID: "local", Name: "Данные сервиса (без внешней модели)"}}
 	for _, id := range s.Order {
 		c := s.Clients[id]
-		result = append(result, Model{ID: id, Name: c.Config.Name, Remote: true})
+		u, _ := url.Parse(c.Config.Endpoint)
+		result = append(result, Model{ID: id, Name: c.Config.Name, Remote: u != nil && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "host.docker.internal"})
 	}
 	return result
 }
@@ -108,15 +116,15 @@ type Message struct {
 }
 
 func (c Client) Complete(ctx context.Context, messages []Message) (Message, error) {
-	definitions := []any{}
-	for _, t := range []struct{ name, description string }{
-		{"calculation", "Расход, стоимость, показания и тарифы выбранного ресурса и месяца"},
-		{"alerts", "Детерминированные отклонения, основания и ограничения за выбранный месяц"},
-		{"works", "Работы выбранного отделения, сроки и статусы, без персональных данных"},
-	} {
-		definitions = append(definitions, map[string]any{"type": "function", "function": map[string]any{"name": t.name, "description": t.description, "parameters": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}})
+	definitions := c.Tools
+	if definitions == nil {
+		definitions = ReadTools()
 	}
-	payload := map[string]any{"model": c.Config.Model, "messages": messages, "tools": definitions, "tool_choice": "auto", "max_completion_tokens": 1000}
+	maxTokens := c.MaxTokens
+	if maxTokens == 0 {
+		maxTokens = 1000
+	}
+	payload := map[string]any{"model": c.Config.Model, "messages": messages, "tools": definitions, "tool_choice": "auto", "max_completion_tokens": maxTokens}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return Message{}, err
@@ -126,7 +134,9 @@ func (c Client) Complete(ctx context.Context, messages []Message) (Message, erro
 		return Message{}, errors.New("invalid provider request")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", c.Config.AuthScheme+" "+c.key)
+	if c.key != "" {
+		req.Header.Set("Authorization", c.Config.AuthScheme+" "+c.key)
+	}
 	req.Header.Set("x-data-logging-enabled", "false")
 	if c.Config.Folder != "" {
 		req.Header.Set("OpenAI-Project", c.Config.Folder)

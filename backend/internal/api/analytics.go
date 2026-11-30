@@ -1,14 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/assistant"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/registry"
 )
@@ -51,6 +54,32 @@ func (s Server) recommendation(ctx context.Context, actor registry.Actor, r *htt
 	}
 	if len(cards) == 0 {
 		return nil, sql.ErrNoRows
+	}
+	if s.AIRuntime != nil {
+		// The card button uses the same role policy and provider settings as the
+		// side panel. Disabling a model must disable both entry points.
+		model := s.AIRuntime.Policy().Defaults[actor.Role]
+		if model == "" || model == "local" {
+			return analytics.Recommendation{Answer: cards[0].Recommendation, Source: "rules"}, nil
+		}
+		if strings.TrimSpace(question) == "" {
+			question = "Объясни текущее отклонение и предложи, что проверить сначала."
+		}
+		raw, _ := json.Marshal(map[string]string{"question": question, "model": model})
+		request := r.Clone(ctx)
+		request.Body = io.NopCloser(bytes.NewReader(raw))
+		request.ContentLength = int64(len(raw))
+		server := s
+		server.Conversations = nil
+		result, err := server.askAssistant(ctx, actor, request)
+		if err != nil {
+			return nil, err
+		}
+		reply := result.(assistant.Reply)
+		if reply.Mode == "llm" {
+			return analytics.Recommendation{Answer: reply.Answer, Source: "llm"}, nil
+		}
+		return analytics.Recommendation{Answer: cards[0].Recommendation, Source: "rules"}, nil
 	}
 	reply := s.Assistant.Recommend(ctx, cards[0], strings.TrimSpace(question))
 	fresh, err := s.Registry.Actor(ctx, actor.UserID)

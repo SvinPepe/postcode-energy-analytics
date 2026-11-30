@@ -41,6 +41,8 @@ type Server struct {
 	Assistant     analytics.Assistant
 	Copilot       assistant.Service
 	Conversations *assistant.Memory
+	AIRuntime     *assistant.Runtime
+	AIActions     *assistant.Actions
 	Works         operations.Manager
 	Demo          Resetter
 }

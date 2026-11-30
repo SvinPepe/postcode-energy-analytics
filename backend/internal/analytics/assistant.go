@@ -50,13 +50,16 @@ func (a Assistant) Recommend(ctx context.Context, card Alert, question string) R
 // A request may be billed even if the client times out, so its slot is spent
 // as soon as a provider call is reserved.
 func reserveLLMAttempt(ctx context.Context, db *sql.DB) (bool, error) {
+	return ReserveLLMAttemptWithLimit(ctx, db, llmDailyLimit)
+}
+func ReserveLLMAttemptWithLimit(ctx context.Context, db *sql.DB, limit int) (bool, error) {
 	var attempts int
 	err := db.QueryRowContext(ctx, `
 		INSERT INTO llm_daily_usage AS usage (day, attempts)
 		VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date, 1)
 		ON CONFLICT (day) DO UPDATE SET attempts = usage.attempts + 1
 		WHERE usage.attempts < $1
-		RETURNING attempts`, llmDailyLimit).Scan(&attempts)
+		RETURNING attempts`, limit).Scan(&attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

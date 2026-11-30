@@ -107,12 +107,45 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	aiRuntime, err := assistant.NewRuntime(filepath.Join(stateDir, "assistant-settings.enc"), app.Key(), copilot, func(ctx context.Context, limit int) (bool, error) {
+		return analytics.ReserveLLMAttemptWithLimit(ctx, pool, limit)
+	})
+	if err != nil {
+		return err
+	}
+	conversations, err := assistant.NewPersistentMemory(filepath.Join(stateDir, "assistant-conversations.enc"), app.Key(), aiRuntime.Policy)
+	if err != nil {
+		return err
+	}
+	aiActions, err := assistant.NewActions(filepath.Join(stateDir, "assistant-actions.enc"), app.Key())
+	if err != nil {
+		return err
+	}
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := conversations.Prune(); err != nil {
+					log.Printf("assistant history cleanup failed")
+				}
+				if err := aiActions.Prune(); err != nil {
+					log.Printf("assistant action cleanup failed")
+				}
+			}
+		}
+	}()
 	server := api.Server{
 		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 		Assistant:     analytics.NewYandexAssistant(pool, os.Getenv("YANDEX_API_KEY"), os.Getenv("YANDEX_FOLDER_ID")),
 		Copilot:       copilot,
-		Conversations: assistant.NewMemory(),
+		Conversations: conversations,
+		AIRuntime:     aiRuntime,
+		AIActions:     aiActions,
 	}
 
 	mux := http.NewServeMux()
@@ -133,7 +166,8 @@ func run() error {
 	})
 	mux.Handle("/", staticFiles(env("WEB_DIR", "../frontend/dist")))
 
-	srv := http.Server{Addr: ":" + env("PORT", "8080"), Handler: secure(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second}
+	// Assistant policy permits up to 180 seconds, including deterministic fallback.
+	srv := http.Server{Addr: ":" + env("PORT", "8080"), Handler: secure(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 190 * time.Second}
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("PostCode Energy listening on %s", srv.Addr)

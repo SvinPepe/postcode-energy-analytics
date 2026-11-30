@@ -9,12 +9,14 @@ import (
 )
 
 var numericToken = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
-var sourceToken = regexp.MustCompile(`\[(calculation|alerts|works)\]`)
+var listNumber = regexp.MustCompile(`(?m)^\s*\d{1,2}[.)]\s+`)
+var sourceToken = regexp.MustCompile(`\[(calculation|alerts|works|network|branches|prepare_work|prepare_transition|prepare_assignment)\]`)
 
 // Conservative presence check, not a proof that a sentence is true. In
 // particular, a model can attach an existing number to the wrong concept.
 // Keep the deterministic source alongside the explanation for human review.
 func grounded(answer string, sources []Source) bool {
+	answer = listNumber.ReplaceAllString(answer, "")
 	allowed := map[string]bool{}
 	ids := map[string]bool{}
 	normalize := func(v string) string {

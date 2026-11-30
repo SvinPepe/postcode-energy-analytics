@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import { api, branchPath, number } from "../../api";
@@ -10,8 +10,9 @@ const props = defineProps([
   "catalog",
   "draft",
   "scopeId",
+  "navigationRequest",
 ]);
-const emit = defineEmits(["draft-used"]);
+const emit = defineEmits(["draft-used", "navigation-used"]);
 const works = ref([]),
   reminders = ref([]),
   contractors = ref([]),
@@ -133,7 +134,7 @@ const filtered = computed(() =>
           ? overdue(w)
           : w.status === status.value)) &&
       (!query.value ||
-        `${w.title} ${branchName(w.branch_id)} ${w.assignee || ""}`
+        `${w.title || "Проверка расхода"} ${branchName(w.branch_id)} ${w.assignee || ""}`
           .toLowerCase()
           .includes(query.value.toLowerCase())),
   ),
@@ -305,10 +306,35 @@ function applyDraft(draft) {
   emit("draft-used");
 }
 watch(() => props.draft, applyDraft);
-onMounted(() => {
+async function applyNavigation(request) {
+  if (!request) return;
+  scope.value = request.branch_id;
+  status.value = "";
+  query.value = "";
+  selected.value = null;
+  if (request.work_id) {
+    const work = works.value.find((w) => w.work_id === request.work_id);
+    if (work) await open(work);
+  }
+  emit("navigation-used");
+}
+watch(
+  () => props.navigationRequest,
+  (request) => {
+    if (works.value.length) applyNavigation(request);
+  },
+);
+const reloadWorks = () => run(async () => {});
+onMounted(async () => {
+  if (props.navigationRequest) scope.value = props.navigationRequest.branch_id;
   applyDraft(props.draft);
-  run(async () => {});
+  await run(async () => {});
+  await applyNavigation(props.navigationRequest);
+  window.addEventListener("energy:works-changed", reloadWorks);
 });
+onUnmounted(() =>
+  window.removeEventListener("energy:works-changed", reloadWorks),
+);
 </script>
 <template>
   <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
@@ -413,8 +439,7 @@ onMounted(() => {
           placeholder="Имя сотрудника или бригады"
       /></label>
       <p v-if="role === 'operations'">
-        Исполнитель задаётся свободным текстом: сотрудник или бригада. Это
-        назначение работы, а не выдача доступа к сайту.
+        Укажите сотрудника или бригаду. Назначение не выдаёт доступ к сайту.
       </p>
       <label>Срок<input type="date" v-model="plan.due_date" required /></label>
       <label
@@ -429,14 +454,16 @@ onMounted(() => {
           </option>
         </select></label
       >
-      <Button type="submit" label="Создать работу" :disabled="busy" />
-      <Button
-        type="button"
-        label="Отмена"
-        severity="secondary"
-        :disabled="busy"
-        @click="showPlan = false"
-      />
+      <div class="planning-actions">
+        <Button type="submit" label="Создать работу" :disabled="busy" />
+        <Button
+          type="button"
+          label="Отмена"
+          severity="secondary"
+          :disabled="busy"
+          @click="showPlan = false"
+        />
+      </div>
     </form>
   </Dialog>
   <section v-if="view === 'journal'" class="panel">
@@ -499,9 +526,18 @@ onMounted(() => {
           @click="pickedDay = pickedDay === day ? '' : day"
         >
           <strong>{{ Number(day.slice(-2)) }}</strong>
-          <small v-if="filtered.some((w) => w.due_date === day)">{{
-            workCount(filtered.filter((w) => w.due_date === day).length)
-          }}</small>
+          <small
+            class="calendar-count-full"
+            v-if="filtered.some((w) => w.due_date === day)"
+            >{{
+              workCount(filtered.filter((w) => w.due_date === day).length)
+            }}</small
+          >
+          <small
+            class="calendar-count-compact"
+            v-if="filtered.some((w) => w.due_date === day)"
+            >{{ filtered.filter((w) => w.due_date === day).length }}</small
+          >
         </button>
         <span v-else class="calendar-blank" />
       </template>
@@ -585,7 +621,17 @@ onMounted(() => {
       <p>{{ branchName(selected.branch_id) }} — {{ names[selected.status] }}</p>
       <p>{{ selected.original_basis?.recommendation }}</p>
       <template v-if="selected.current_calculation_ref?.resource_id"
-        ><p>
+        ><p class="notice">
+          Ресурс:
+          {{
+            catalog?.resources?.find(
+              (r) =>
+                r.resource_id === selected.current_calculation_ref.resource_id,
+            )?.name || selected.current_calculation_ref.resource_id
+          }}. Период основания: {{ selected.original_basis?.period }}; текущий
+          расчёт за {{ selected.current_calculation_ref.period }}.
+        </p>
+        <p>
           При запросе: {{ number(selected.original_basis.actual_quantity) }}
           {{ selected.original_basis.unit }}
         </p>
@@ -784,6 +830,20 @@ textarea {
 .calendar-grid small {
   color: var(--accent);
 }
+.calendar-count-compact {
+  display: none;
+}
+.planning-actions {
+  grid-column: 1/-1;
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  padding: 8px 0;
+  z-index: 1;
+}
 .weekday {
   text-align: center;
   color: var(--muted);
@@ -796,6 +856,13 @@ textarea {
   outline-offset: 2px;
 }
 @media (max-width: 700px) {
+  .calendar-grid button .calendar-count-full {
+    display: none;
+  }
+  .calendar-grid button .calendar-count-compact {
+    display: block;
+    font-size: 12px;
+  }
   .planning-form {
     grid-template-columns: 1fr;
   }

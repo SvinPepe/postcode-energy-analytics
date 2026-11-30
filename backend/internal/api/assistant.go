@@ -23,14 +23,35 @@ import (
 )
 
 func (s Server) assistantRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("DELETE /api/v1/assistant/conversations/{conversation}", s.protect(registry.Read, func(_ context.Context, a registry.Actor, r *http.Request) (any, error) {
+	s.workspaceRoutes(mux)
+	mux.HandleFunc("DELETE /api/v1/assistant/conversations", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) {
 		if s.Conversations != nil {
-			s.Conversations.Forget(r.PathValue("conversation"), a.UserID)
+			if err := s.Conversations.ForgetOwner(a.UserID); err != nil {
+				return nil, err
+			}
 		}
 		return map[string]bool{"deleted": true}, nil
 	}))
-	mux.HandleFunc("GET /api/v1/assistant/models", s.protect(registry.Read, func(context.Context, registry.Actor, *http.Request) (any, error) { return s.Copilot.Models(), nil }))
-	mux.HandleFunc("POST /api/v1/branches/{branch}/assistant", s.protect(registry.Read, s.askAssistant))
+	mux.HandleFunc("DELETE /api/v1/assistant/conversations/{conversation}", s.protect(registry.Read, func(_ context.Context, a registry.Actor, r *http.Request) (any, error) {
+		if s.Conversations != nil {
+			if err := s.Conversations.Forget(r.PathValue("conversation"), a.UserID); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]bool{"deleted": true}, nil
+	}))
+	mux.HandleFunc("GET /api/v1/assistant/models", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) {
+		if s.AIRuntime == nil {
+			return s.Copilot.Models(), nil
+		}
+		models := s.AIRuntime.ServiceFor(a.Role).Models()
+		preferred := s.AIRuntime.Policy().Defaults[a.Role]
+		for i := range models {
+			models[i].Default = models[i].ID == preferred
+		}
+		return models, nil
+	}))
+	mux.HandleFunc("POST /api/v1/branches/{branch}/assistant", s.assistantStream)
 }
 func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
 	var p struct {
@@ -49,7 +70,21 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	if _, err := time.Parse("2006-01", k.Period); err != nil || k.ResourceID == "" || len(k.ResourceID) > 80 {
 		return nil, metering.ErrInvalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Second)
+	service := s.Copilot
+	policy := assistant.DefaultPolicy()
+	revision := int64(0)
+	if s.AIRuntime != nil {
+		policy = s.AIRuntime.Policy()
+		revision = s.AIRuntime.Revision()
+		service = s.AIRuntime.ServiceFor(actor.Role)
+		if p.Model == "" {
+			p.Model = policy.Defaults[actor.Role]
+		}
+	}
+	if emit, ok := ctx.Value(assistantEventKey{}).(func(assistant.Event)); ok {
+		service.Emit = emit
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(policy.TimeoutSeconds)*time.Second)
 	defer cancel()
 	requestID := uuid.NewString()
 	permissions := func(a registry.Actor) string {
@@ -62,19 +97,28 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	// Always require explicit membership, including admins. This also prevents
 	// stale model/tool results being returned after an administrator revokes access.
 	check := func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		fresh, err := s.Registry.Actor(ctx, actor.UserID)
-		if err != nil || !fresh.Allows(registry.Read, k.BranchID) || !slices.Contains(fresh.BranchIDs, k.BranchID) || permissions(fresh) != initialPermissions {
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil || !fresh.Allows(registry.Read, k.BranchID) || !slices.Contains(fresh.BranchIDs, k.BranchID) || permissions(fresh) != initialPermissions || (s.AIRuntime != nil && s.AIRuntime.Revision() != revision) {
 			return assistant.ErrAccess
 		}
 		actor = fresh
 		return nil
 	}
-	broker := func(ctx context.Context, name string) (assistant.Source, error) {
+	read := func(ctx context.Context, name string, k metering.Key) (assistant.Source, error) {
 		if err := check(ctx); err != nil {
 			return assistant.Source{}, err
 		}
+		if !slices.Contains(actor.BranchIDs, k.BranchID) {
+			return assistant.Source{}, assistant.ErrAccess
+		}
 		ctx = analytics.WithBranches(ctx, actor.BranchIDs)
-		src := assistant.Source{ID: name}
+		src := assistant.Source{ID: name, Key: name + ":" + k.BranchID + ":" + k.ResourceID + ":" + k.Period}
 		switch name {
 		case "calculation":
 			src.Title = "Расход, показания и тарифы"
@@ -111,25 +155,29 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			// Do not send assignee names, contractor contacts, free-text results,
 			// archive metadata or raw titles to an external model.
 			rows := []map[string]any{}
+			display := map[string]string{}
 			counts := map[string]int{}
 			for _, w := range values {
+				display[w.ID] = w.Title
 				counts[w.Status]++
 				if len(rows) < 40 {
 					rows = append(rows, map[string]any{"work_id": w.ID, "work_type": w.WorkType, "status": w.Status, "due_date": w.DueDate})
 				}
 			}
-			src.Data = map[string]any{"counts": counts, "total": len(values), "items": rows, "truncated": len(values) > len(rows), "scope": "Все работы выбранного отделения; фильтр месяца применяется к расходу"}
+			src.Data = map[string]any{"branch_id": k.BranchID, "counts": counts, "total": len(values), "items": rows, "truncated": len(values) > len(rows), "scope": "Все работы указанного отделения; фильтр месяца применяется к расходу"}
+			src.Display = display
 		default:
 			return src, metering.ErrInvalid
 		}
 		log.Printf("assistant request=%s tool=%s", requestID, name)
 		return src, nil
 	}
+	broker := func(ctx context.Context, name string) (assistant.Source, error) { return read(ctx, name, k) }
 	if err := check(ctx); err != nil {
 		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
 	}
 	sessionHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-	encoded, _ := json.Marshal([]any{k, p.Model, initialPermissions, fmt.Sprintf("%x", sessionHash)})
+	encoded, _ := json.Marshal([]any{k, p.Model, initialPermissions, fmt.Sprintf("%x", sessionHash), revision})
 	scope := fmt.Sprintf("%x", sha256.Sum256(encoded))
 	conversationID := ""
 	var history []assistant.Message
@@ -149,7 +197,66 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			s.Conversations.Finish(conversationID, actor.UserID, scope, "", "", false)
 		}
 	}()
-	reply, err := s.Copilot.AskWithHistory(ctx, p.Model, p.Question, history, broker, check)
+	service.Tools = s.assistantTools(actor)
+	service.Call = func(toolCtx context.Context, name string, arguments json.RawMessage) (assistant.Source, error) {
+		if err := check(toolCtx); err != nil {
+			return assistant.Source{}, err
+		}
+		if strings.HasPrefix(name, "prepare_") {
+			src, err := s.proposeAssistantAction(toolCtx, actor, r, name, arguments)
+			if errors.Is(err, metering.ErrInvalid) || errors.Is(err, metering.ErrConflict) {
+				return assistant.Source{ID: name, Title: "Поля действия требуют уточнения", Data: map[string]string{"error": "Действие не подготовлено: проверь вид работы, срок, результат, текущий статус и доступного исполнителя; при нехватке данных уточни вопрос у пользователя."}}, nil
+			}
+			return src, err
+		}
+		var args struct {
+			BranchID   string `json:"branch_id"`
+			ResourceID string `json:"resource_id"`
+			Period     string `json:"period"`
+		}
+		if strictArguments(arguments, &args) != nil {
+			return assistant.Source{}, metering.ErrInvalid
+		}
+		selectedKey := k
+		if args.BranchID != "" {
+			selectedKey.BranchID = args.BranchID
+		}
+		if args.ResourceID != "" {
+			selectedKey.ResourceID = args.ResourceID
+		}
+		if args.Period != "" {
+			selectedKey.Period = args.Period
+		}
+		if !slices.Contains(actor.BranchIDs, selectedKey.BranchID) {
+			return assistant.Source{}, assistant.ErrAccess
+		}
+		if _, err := time.Parse("2006-01", selectedKey.Period); err != nil || len(selectedKey.ResourceID) > 80 {
+			return assistant.Source{}, metering.ErrInvalid
+		}
+		switch name {
+		case "branches":
+			list, err := s.Registry.Branches(toolCtx, actor.BranchIDs, registry.BranchFilter{})
+			return assistant.Source{ID: name, Title: "Доступные отделения", Data: list}, err
+		case "network":
+			usage, err := s.Usage.Usage(toolCtx, actor.BranchIDs, selectedKey.ResourceID, selectedKey.Period)
+			if err != nil {
+				return assistant.Source{}, err
+			}
+			cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, actor.BranchIDs), actor, selectedKey)
+			return assistant.Source{ID: name, Title: "Проверка доступных отделений", Data: map[string]any{"usage": usage, "alerts": cards}}, err
+		case "calculation", "alerts", "works":
+			return read(toolCtx, name, selectedKey)
+		default:
+			return assistant.Source{}, metering.ErrInvalid
+		}
+	}
+	catalog, err := s.Registry.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	contextInfo, _ := json.Marshal(map[string]any{"today": time.Now().In(time.FixedZone("MSK", 3*60*60)).Format(time.DateOnly), "work_types": catalog.WorkTypes, "resources": catalog.Resources, "branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period})
+	history = append(history, assistant.Message{Role: "system", Content: "Серверный контекст: " + string(contextInfo)})
+	reply, err := service.AskWithHistory(ctx, p.Model, p.Question, history, broker, check)
 	if errors.Is(err, assistant.ErrAccess) {
 		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
 	}
@@ -162,7 +269,9 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	reply.RequestID = requestID
 	reply.ConversationID = conversationID
 	if s.Conversations != nil {
-		s.Conversations.Finish(conversationID, actor.UserID, scope, p.Question, reply.Answer, true)
+		if err := s.Conversations.Finish(conversationID, actor.UserID, scope, p.Question, reply.Answer, true); err != nil {
+			return nil, err
+		}
 		released = true
 	}
 	log.Printf("assistant request=%s mode=%s sources=%d", requestID, reply.Mode, len(reply.Sources))
