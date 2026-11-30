@@ -280,6 +280,7 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :scope-id="account.user_id"
         :catalog="catalog"
         :initial-branch="registryBranch"
         :can-administer="account.can_administer"

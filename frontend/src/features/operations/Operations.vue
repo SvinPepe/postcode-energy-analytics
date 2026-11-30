@@ -3,7 +3,13 @@ import { ref, computed, onMounted, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import { api, branchPath, number } from "../../api";
-const props = defineProps(["branch", "branches", "role", "catalog"]);
+const props = defineProps([
+  "branch",
+  "branches",
+  "role",
+  "catalog",
+  "scopeId",
+]);
 const works = ref([]),
   reminders = ref([]),
   contractors = ref([]),
@@ -143,6 +149,18 @@ const filteredReminders = computed(() => {
 });
 watch([scope, status, query], () => {
   page.value = 1;
+});
+const scopeKey = "energy.operations.scope." + props.scopeId;
+if (props.scopeId) {
+  const saved = sessionStorage.getItem(scopeKey);
+  if (
+    saved !== null &&
+    (saved === "" || props.branches?.some((b) => b.branch_id === saved))
+  )
+    scope.value = saved;
+}
+watch(scope, (value) => {
+  if (props.scopeId) sessionStorage.setItem(scopeKey, value);
 });
 const availableContractors = computed(() =>
   contractors.value.filter(
