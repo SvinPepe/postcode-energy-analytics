@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"postcode.energy/backend/internal/analytics"
+	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/registry"
 )
 
@@ -15,6 +18,90 @@ type overviewProbe struct {
 	calls int
 	scope []string
 	query analytics.OverviewQuery
+}
+
+type alertReaderFunc func(context.Context, metering.Key) ([]analytics.Alert, error)
+
+func (f alertReaderFunc) Alerts(ctx context.Context, key metering.Key) ([]analytics.Alert, error) {
+	return f(ctx, key)
+}
+
+func TestRecommendationReadsCurrentAccess(t *testing.T) {
+	manager := registry.Actor{UserID: "manager", Role: "regional_manager", BranchIDs: []string{"branch-b"}}
+	reg := &fakeRegistry{actors: map[string]registry.Actor{
+		"manager":  manager,
+		"employee": {UserID: "employee", Role: "employee", BranchIDs: []string{"branch-b"}},
+	}}
+	key := metering.Key{BranchID: "branch-b", ResourceID: "water", Period: "2026-10"}
+	card := analytics.Alert{Key: key, Recommendation: "Проверить расход воды."}
+	var reads, reservations int
+	var questions []string
+	server := Server{
+		Auth:     fakeAuth{"manager-token": manager.UserID, "employee-token": "employee"},
+		Registry: reg,
+		Insights: alertReaderFunc(func(_ context.Context, k metering.Key) ([]analytics.Alert, error) {
+			reads++
+			if k != key {
+				return nil, nil
+			}
+			return []analytics.Alert{card}, nil
+		}),
+		Assistant: analytics.Assistant{
+			Reserve: func(context.Context) (bool, error) {
+				reservations++
+				return true, nil
+			},
+			Generate: func(_ context.Context, got analytics.Alert, question string) (string, error) {
+				if !reflect.DeepEqual(got, card) {
+					t.Fatalf("unexpected card: %+v", got)
+				}
+				questions = append(questions, question)
+				return got.Recommendation, nil
+			},
+		},
+	}
+	mux := http.NewServeMux()
+	server.Routes(mux)
+	request := func(token, branch, period, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		path := "/api/v1/branches/" + branch + "/alerts/recommendation?resource_id=water&period=" + period
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("recommendation status = %d, want %d: %s", w.Code, status, w.Body)
+		}
+		return w
+	}
+	request("", key.BranchID, key.Period, "{}", 401)
+	request("employee-token", key.BranchID, key.Period, "{}", 403)
+	request("manager-token", "foreign", key.Period, "{}", 403)
+	request("manager-token", key.BranchID, key.Period, `{"question":"`+strings.Repeat("я", 501)+`"}`, 400)
+	request("manager-token", key.BranchID, key.Period, `{"question":null}`, 400)
+	request("manager-token", key.BranchID, key.Period, `{"priority_rub":"100"}`, 400)
+	if reads != 0 || reservations != 0 {
+		t.Fatalf("invalid requests read %d cards and reserved %d calls", reads, reservations)
+	}
+	request("manager-token", key.BranchID, "2026-09", "{}", 404)
+	w := request("manager-token", key.BranchID, key.Period, "{}", 200)
+	var out analytics.Recommendation
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Source != "llm" || out.Answer != card.Recommendation {
+		t.Fatalf("recommendation: %+v, %v", out, err)
+	}
+	card.Recommendation = "Сверить показания за период."
+	w = request("manager-token", key.BranchID, key.Period, `{"question":"  Что проверить? "}`, 200)
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Answer != card.Recommendation {
+		t.Fatalf("follow-up did not use the current card: %+v, %v", out, err)
+	}
+	manager.BranchIDs = nil
+	reg.actors[manager.UserID] = manager
+	request("manager-token", key.BranchID, key.Period, "{}", 403)
+	if reads != 3 || reservations != 2 || !reflect.DeepEqual(questions, []string{"", "Что проверить?"}) {
+		t.Fatalf("reads = %d, reservations = %d, questions = %q", reads, reservations, questions)
+	}
 }
 
 func (p *overviewProbe) Overview(_ context.Context, scope []string, query analytics.OverviewQuery) (analytics.Overview, error) {

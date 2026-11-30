@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
@@ -36,7 +37,11 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if a.Role != "operations" && p.Assignee != "" {
 			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя доступно эксплуатации"}
 		}
-		return planner.Plan(ctx, r.PathValue("branch"), p)
+		work, err := planner.Plan(ctx, r.PathValue("branch"), p)
+		if err == nil {
+			log.Printf("planned_work actor=%s work=%s", a.UserID, work.ID)
+		}
+		return work, err
 	}))
 	mux.HandleFunc("POST "+root+"/branches/{branch}/works/{work}/transition", s.protect(registry.Assign, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		var p operations.TransitionInput

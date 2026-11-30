@@ -158,3 +158,17 @@ func (s Service) Assign(ctx context.Context, branch, id, assignee, date string) 
 	}
 	return scan(s.DB.QueryRowContext(ctx, "UPDATE work_orders SET assignee=$3,due_date=$4,status='assigned' WHERE branch_id=$1 AND work_id=$2::uuid AND status IN ('requested','assigned') RETURNING "+columns, branch, id, strings.TrimSpace(assignee), date))
 }
+
+func (s Service) AssignIf(ctx context.Context, branch, id, assignee, date string, before Work) (Work, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return Work{}, metering.ErrInvalid
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil || strings.TrimSpace(assignee) == "" || utf8.RuneCountInString(assignee) > 200 {
+		return Work{}, metering.ErrInvalid
+	}
+	w, err := scan(s.DB.QueryRowContext(ctx, "UPDATE work_orders SET assignee=$3,due_date=$4,status='assigned' WHERE branch_id=$1 AND work_id=$2::uuid AND status=$5 AND status IN ('requested','assigned') AND assignee IS NOT DISTINCT FROM $6 AND due_date IS NOT DISTINCT FROM $7::date RETURNING "+columns, branch, id, strings.TrimSpace(assignee), date, before.Status, before.Assignee, before.DueDate))
+	if err == sql.ErrNoRows {
+		return Work{}, metering.ErrConflict
+	}
+	return w, err
+}

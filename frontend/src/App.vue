@@ -2,11 +2,12 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import { api, roles, setCatalog } from './api'
+import { api, authHeaders, roles, setCatalog } from './api'
 import Registry from './features/registry/Registry.vue'
 import Metering from './features/metering/Metering.vue'
 import PhoneCapture from './features/metering/PhoneCapture.vue'
 import Analytics from './features/analytics/Analytics.vue'
+import Assistant from './features/analytics/AssistantPanel.vue'
 import Operations from './features/operations/Operations.vue'
 import Admin from './features/admin/Admin.vue'
 import SectionIcon from './SectionIcon.vue'
@@ -47,8 +48,18 @@ const login = ref('manager'),
   password = ref(''),
   error = ref(''),
   busy = ref(false)
-
+const plannedDraft = ref(null)
 const operationsRequest = ref(null)
+const assistantVisible = ref(false)
+function openWork(request) {
+  openSection(worksSection, request.branch_id)
+  operationsRequest.value = request
+}
+function preparePlan(draft) {
+  plannedDraft.value = draft
+  openSection(worksSection, draft.branch_id)
+}
+
 const subtitle = computed(() => {
   if (section.value === adminSection) return ''
   if (!branches.value.length) return 'Нет доступных отделений'
@@ -138,7 +149,13 @@ async function enter() {
   }
 }
 function logout() {
+  // Capture authorization before clearing the browser session. A failed network
+  // cleanup must not prevent a local logout.
+  if(sessionStorage.getItem('energy.token')) fetch('/api/v1/assistant/conversations',{method:'DELETE',headers:authHeaders(),keepalive:true}).catch(()=>{})
+  if(account.value)sessionStorage.removeItem('energy.assistant.'+account.value.user_id)
+  assistantVisible.value=false
   if (account.value) sessionStorage.removeItem('energy.navigation.' + account.value.user_id)
+  plannedDraft.value = null
   sessionStorage.removeItem('energy.token')
   account.value = null
   branches.value = []
@@ -220,7 +237,7 @@ onUnmounted(() => {
       </details>
     </form>
   </main>
-  <div v-else class="app-shell">
+  <div v-else class="app-shell" :class="{'with-assistant':assistantVisible}">
     <nav class="section-nav" aria-label="Разделы">
       <button
         v-for="name in availableSections"
@@ -258,6 +275,7 @@ onUnmounted(() => {
           </select>
         </label>
       </div>
+      <Assistant :key="account.user_id" :scope-id="account.user_id" :branches="branches" :branch="selected" :catalog="catalog" :role="account.role" @open="openSection" @work="openWork" @visibility="assistantVisible=$event" />
       <Admin
         v-if="section === adminSection && account.can_administer"
         :branches="branches"
@@ -283,9 +301,11 @@ onUnmounted(() => {
         :key="section + selected"
         :branches="branches"
         :branch="selected"
+        :draft="plannedDraft"
         :navigation-request="operationsRequest"
         @navigation-used="operationsRequest = null"
         :scope-id="account.user_id"
+        @draft-used="plannedDraft = null"
         :catalog="catalog"
         :initial-branch="registryBranch"
         :can-administer="account.can_administer"
@@ -300,4 +320,6 @@ onUnmounted(() => {
 
 <style scoped>
 .branch-back { width: fit-content; margin-bottom: 6px; }
+@media(min-width:761px){.app-shell.with-assistant{margin-right:410px}}
+@media(min-width:761px) and (max-width:1250px){.app-shell.with-assistant{display:block}.with-assistant .section-nav{position:static;display:flex;overflow-x:auto;margin-bottom:20px}.with-assistant .section-nav button{width:auto;white-space:nowrap}}
 </style>

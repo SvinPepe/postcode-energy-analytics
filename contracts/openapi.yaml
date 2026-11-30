@@ -9,6 +9,188 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /admin/assistant:
+    get:
+      operationId: assistantSettings
+      summary: Настройки моделей и политики (только администратор, без ключей)
+      responses:
+        "200":
+          description: Ключи не возвращаются; has_key показывает наличие ключа
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantSettings" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+    put:
+      operationId: assistantSaveSettings
+      summary: Сохранить модели и политику с проверкой revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssistantSettings" }
+      responses:
+        "200":
+          description: Новая версия, без секретных полей
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantSettings" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+  /admin/assistant/catalog/{model}:
+    get:
+      operationId: assistantCatalog
+      summary: Каталог моделей сохранённого провайдера (администратор)
+      parameters:
+        - { name: model, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Идентификаторы моделей из Models API
+          content:
+            application/json:
+              schema: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+  /assistant/actions:
+    get:
+      operationId: assistantActions
+      summary: Собственные предложения текущей сессии и области доступа
+      responses:
+        "200":
+          description: Действия; подготовка не меняет рабочие данные
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/AssistantAction" } }
+        "401": { $ref: "#/components/responses/Error401" }
+  /assistant/actions/{action}/confirm:
+    post:
+      operationId: assistantConfirm
+      summary: Подтвердить одно предложение с повторной проверкой прав и состояния
+      parameters:
+        - { name: action, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Применённое действие; повтор не создаёт второй работы
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssistantAction" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "409": { description: "Состояние изменилось, действие выполняется или срок подтверждения истёк" }
+  /assistant/conversations:
+    delete:
+      operationId: assistantForgetAll
+      summary: Удалить историю текущего пользователя при выходе
+      responses:
+        "200":
+          description: Собственная история удалена
+          content:
+            application/json:
+              schema: { type: object, required: [deleted], properties: { deleted: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Error401" }
+  /assistant/conversations/{conversation}:
+    delete:
+      operationId: assistantForget
+      summary: Удалить собственный контекст диалога
+      parameters:
+        - name: conversation
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Собственный контекст удалён, неизвестный ID не раскрывается
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+        "401": { $ref: "#/components/responses/Error401" }
+  /assistant/models:
+    get:
+      operationId: assistantModels
+      summary: Доступные модели без ключей и адресов провайдеров
+      responses:
+        "200":
+          description: Локальный режим и настроенные оператором модели
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, remote]
+                  additionalProperties: false
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    remote: { type: boolean }
+                    default: { type: boolean }
+        "401": { $ref: "#/components/responses/Error401" }
+  /branches/{branch}/assistant:
+    post:
+      operationId: assistantAsk
+      summary: Проверить факты выбранного отделения через ограниченные инструменты
+      parameters:
+        - { name: stream, in: query, schema: { type: string, enum: ["1"] }, description: "SSE: status, answer_start, delta, source, done или error. delta является непроверенным черновиком; done содержит окончательный ответ." }
+        - name: branch
+          in: path
+          required: true
+          schema: { type: string }
+        - name: resource_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, pattern: '^\d{4}-\d{2}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 1200 }
+                model: { type: string, maxLength: 60 }
+                conversation_id: { type: string, maxLength: 36 }
+      responses:
+        "200":
+          description: Ответ и проверяемые серверные источники; данные не изменяются
+          content:
+            text/event-stream:
+              schema: { type: string }
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [answer, mode, sources, notice, request_id]
+                properties:
+                  answer: { type: string }
+                  mode: { type: string, enum: [local, llm] }
+                  notice: { type: string }
+                  request_id: { type: string, format: uuid }
+                  conversation_id: { type: string, format: uuid }
+                  sources:
+                    type: array
+                    maxItems: 259
+                    items:
+                      type: object
+                      required: [id, title, data]
+                      additionalProperties: false
+                      properties:
+                        id: { type: string, enum: [calculation, alerts, works, branches, network, prepare_work, prepare_assignment, prepare_transition] }
+                        title: { type: string }
+                        key: { type: string }
+                        display: { description: "Названия работ только для UI; внешней модели не передаются" }
+                        data: { description: "Результат инструмента: расчёт, массив отклонений или сводка работ" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
   /login:
     post:
       operationId: login
@@ -873,6 +1055,65 @@ paths:
           $ref: "#/components/responses/Error403"
         "404":
           $ref: "#/components/responses/Error404"
+  /branches/{branch}/alerts/recommendation:
+    post:
+      operationId: alertRecommendation
+      summary: Рекомендация или ответ на вопрос по карточке отклонения
+      description: >-
+        Доступно региональному менеджеру в пределах его актуального списка отделений.
+        При недоступной модели сервер возвращает рекомендацию по правилам.
+      parameters:
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: resource_id
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                question:
+                  type: string
+                  maxLength: 500
+                  description: Для общей рекомендации передайте пустой объект.
+      responses:
+        "200":
+          description: Ответ модели или рекомендация по правилам
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recommendation"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Для выбранного отделения, ресурса и месяца нет карточки
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/Error413"
   /branches/{branch}/works:
     get:
       operationId: works
@@ -1208,6 +1449,65 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    AssistantSettings:
+      type: object
+      additionalProperties: false
+      required: [revision, models, policy]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        models:
+          type: array
+          maxItems: 24
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, endpoint, model, enabled, roles]
+            properties:
+              id: { type: string, maxLength: 60 }
+              name: { type: string, maxLength: 120 }
+              endpoint: { type: string, format: uri }
+              model: { type: string }
+              key_env: { type: string }
+              folder: { type: string }
+              auth_scheme: { type: string, enum: [Bearer, Api-Key] }
+              api_key: { type: string, maxLength: 4096, writeOnly: true, description: Пустое поле сохраняет прежний ключ только для того же origin }
+              source_id: { type: string, writeOnly: true, description: Копирование ключа сохранённого провайдера с тем же origin }
+              has_key: { type: boolean, readOnly: true }
+              enabled: { type: boolean }
+              roles: { type: array, items: { $ref: "#/components/schemas/AssistantRole" } }
+        policy:
+          type: object
+          additionalProperties: false
+          required: [strict_numbers, daily_calls, max_steps, max_tokens, timeout_seconds, history_turns, retention_minutes, action_roles, defaults]
+          properties:
+            strict_numbers: { type: boolean }
+            daily_calls: { type: integer, minimum: 1, maximum: 10000 }
+            max_steps: { type: integer, minimum: 2, maximum: 32 }
+            max_tokens: { type: integer, minimum: 128, maximum: 8192 }
+            timeout_seconds: { type: integer, minimum: 10, maximum: 180 }
+            history_turns: { type: integer, minimum: 1, maximum: 50 }
+            retention_minutes: { type: integer, minimum: 5, maximum: 10080 }
+            action_roles: { type: array, items: { $ref: "#/components/schemas/AssistantRole" } }
+            defaults: { type: object, additionalProperties: { type: string } }
+    AssistantRole:
+      type: string
+      enum: [employee, branch_manager, regional_manager, operations, admin]
+    AssistantAction:
+      type: object
+      additionalProperties: false
+      required: [action_id, kind, branch_id, title, input, status, created_at, updated_at]
+      properties:
+        action_id: { type: string, format: uuid }
+        kind: { type: string, enum: [prepare_work, prepare_assignment, prepare_transition] }
+        branch_id: { type: string }
+        work_id: { type: string }
+        title: { type: string }
+        input: { type: object, description: "Проверяемые поля создаваемой работы, назначения или перехода статуса" }
+        before: { type: object, description: "Состояние работы при подготовке, только для пользователя" }
+        status: { type: string, enum: [pending, running, applied] }
+        result: { description: Результат применения }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     Login:
       type: object
       additionalProperties: false
@@ -1941,6 +2241,17 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Contribution"
+    Recommendation:
+      type: object
+      additionalProperties: false
+      required: [answer, source]
+      properties:
+        answer:
+          type: string
+          minLength: 1
+        source:
+          type: string
+          enum: [llm, rules]
     Alert:
       type: object
       additionalProperties: false

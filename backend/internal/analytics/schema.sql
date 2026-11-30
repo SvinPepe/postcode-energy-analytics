@@ -23,3 +23,8 @@ CREATE TABLE IF NOT EXISTS monthly_weather (
     source text NOT NULL,
     PRIMARY KEY (region_id,period)
 );
+
+CREATE TABLE IF NOT EXISTS llm_daily_usage (
+    day date PRIMARY KEY,
+    attempts integer NOT NULL CHECK (attempts > 0)
+);
