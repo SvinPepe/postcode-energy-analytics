@@ -7,17 +7,21 @@
   margin-bottom: 18px;
   padding: 5px;
   border: 1px solid var(--stroke);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 .admin-tabs button {
-  padding: 7px 13px;
+  padding: 8px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background .15s ease, color .15s ease;
 }
 .admin-tabs button:hover {
   background: var(--blue-soft);

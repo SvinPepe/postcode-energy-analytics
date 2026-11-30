@@ -39,13 +39,14 @@ type Client struct {
 	Tools     []any
 }
 type Service struct {
-	Clients map[string]Client
-	Order   []string
-	Reserve func(context.Context) (bool, error)
-	Policy  Policy
-	Emit    func(Event)
-	Call    func(context.Context, string, json.RawMessage) (Source, error)
-	Tools   []any
+	FallbackTools []string
+	Clients       map[string]Client
+	Order         []string
+	Reserve       func(context.Context) (bool, error)
+	Policy        Policy
+	Emit          func(Event)
+	Call          func(context.Context, string, json.RawMessage) (Source, error)
+	Tools         []any
 }
 
 // Config is installed by the operator, never accepted from a chat request.

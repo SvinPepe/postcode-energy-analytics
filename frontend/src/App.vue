@@ -1,7 +1,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import Button from 'primevue/button'
+import Drawer from 'primevue/drawer'
 import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
+import Toast from 'primevue/toast'
 import { api, authHeaders, roles, setCatalog } from './api'
 import Registry from './features/registry/Registry.vue'
 import Metering from './features/metering/Metering.vue'
@@ -11,6 +14,7 @@ import Assistant from './features/analytics/AssistantPanel.vue'
 import Operations from './features/operations/Operations.vue'
 import Admin from './features/admin/Admin.vue'
 import SectionIcon from './SectionIcon.vue'
+import AppIcon from './components/AppIcon.vue'
 import horizontalLogo from './assets/brand/pochta-ru-logo-horizontal.svg'
 import stackedLogo from './assets/brand/pochta-ru-logo-stacked.svg'
 import energyOffice from './assets/brand/energy-office.webp'
@@ -32,12 +36,24 @@ const roleSections = {
   operations: ['Реестр', 'Учёт', worksSection],
   admin: ['Реестр', 'Учёт', worksSection],
 }
+const demoAccounts = [
+  { login: 'manager', label: 'Менеджер · Москва' },
+  { login: 'manager-23', label: 'Менеджер · Краснодар (23)' },
+  { login: 'manager-24', label: 'Менеджер · Красноярск (24)' },
+  { login: 'manager-47', label: 'Менеджер · Ленобласть (47)' },
+  { login: 'employee', label: 'Сотрудник ОПС Б' },
+  { login: 'head', label: 'Руководитель ОПС А' },
+  { login: 'operations', label: 'Эксплуатация' },
+  { login: 'admin', label: 'Администратор' },
+]
+
 const account = ref(null),
   branches = ref([]),
   catalog = ref(null),
   selected = ref(''),
   registryBranch = ref(''),
-  section = ref('Реестр')
+  section = ref('Реестр'),
+  mobileNavOpen = ref(false)
 const availableSections = computed(() => {
   const visible = roleSections[account.value?.role] ?? ['Реестр']
   return account.value?.can_administer ? [...visible, adminSection] : visible
@@ -50,7 +66,25 @@ const login = ref('manager'),
   busy = ref(false)
 const plannedDraft = ref(null)
 const operationsRequest = ref(null)
+const assistantPanel = ref(null)
 const assistantVisible = ref(false)
+const assistantBusy = ref(false)
+const assistantPage = ref({})
+const meteringRequest = ref(null)
+watch(section, () => { assistantPage.value = {} }, {flush:'sync'})
+const assistantContext = computed(() => ({section:section.value, ...assistantPage.value}))
+function setAssistantContext(context) { assistantPage.value = context }
+
+const activeBranch = computed(() =>
+  branches.value.find((b) => b.branch_id === selected.value),
+)
+const branchOptions = computed(() =>
+  branches.value.map((b) => ({
+    ...b,
+    optionLabel: `${b.name} (${b.branch_id})`,
+  })),
+)
+
 function openWork(request) {
   openSection(worksSection, request.branch_id)
   operationsRequest.value = request
@@ -61,12 +95,12 @@ function preparePlan(draft) {
 }
 
 const subtitle = computed(() => {
-  if (section.value === adminSection) return ''
+  if (section.value === adminSection) return 'Справочники, доступ и настройки'
   if (!branches.value.length) return 'Нет доступных отделений'
   if (section.value === analyticsSection) return 'Сравнение доступных отделений и ресурсов'
-  if (section.value === worksSection) return 'Работы и сроки по доступным отделениям'
+  if (section.value === worksSection && !branchWorksView.value) return 'Работы и сроки по доступным отделениям'
   if (section.value !== 'Реестр') {
-    const active = branches.value.find((b) => b.branch_id === selected.value)
+    const active = activeBranch.value
     if (!active) return 'Отделение не выбрано'
     const region = active.region_name || `Регион ${active.region_id}`
     return `${region} · ${active.name}`
@@ -89,11 +123,16 @@ async function load() {
   try {
     const saved = JSON.parse(sessionStorage.getItem('energy.navigation.' + actor.user_id) || 'null')
     if (saved && availableSections.value.includes(saved.section)) section.value = saved.section
-    if (saved && list.some(b => b.branch_id === saved.branch)) selected.value = saved.branch
+    if (saved && list.some((b) => b.branch_id === saved.branch)) selected.value = saved.branch
   } catch { /* A stale navigation preference must not prevent login. */ }
 }
 watch([section, selected], () => {
-  if (account.value) sessionStorage.setItem('energy.navigation.' + account.value.user_id, JSON.stringify({section:section.value,branch:selected.value}))
+  if (account.value) {
+    sessionStorage.setItem(
+      'energy.navigation.' + account.value.user_id,
+      JSON.stringify({ section: section.value, branch: selected.value }),
+    )
+  }
 })
 function updateDirectory(list, nextCatalog) {
   setCatalog(nextCatalog)
@@ -111,25 +150,36 @@ async function refreshDirectory(nextCatalog) {
   updateDirectory(list, current)
 }
 function openRegistryCard(id) {
+  if (id) selected.value = id
   registryBranch.value = id
   section.value = 'Реестр'
+  mobileNavOpen.value = false
 }
-function openSection(name, branchId) {
+function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
-  if (name === worksSection && branchId) operationsRequest.value = {branch_id:branchId}
+  if (name === 'Учёт') meteringRequest.value = sourceContext ? { ...sourceContext } : null
+  if (name === worksSection && branchId) operationsRequest.value = { branch_id: branchId }
   section.value = name
+  mobileNavOpen.value = false
 }
 function openBranchWorks(id) {
   selected.value = id
-  operationsRequest.value = {branch_id:id}
+  operationsRequest.value = { branch_id: id }
   section.value = worksSection
+  mobileNavOpen.value = false
 }
 watch(section, (next, prev) => {
   if (prev === 'Реестр' && next !== 'Реестр') {
     registryBranch.value = ''
   }
 })
+async function quickLogin(demoLogin) {
+  if (busy.value) return
+  login.value = demoLogin
+  if (!password.value) password.value = 'PostCode-demo1!'
+  await enter()
+}
 async function enter() {
   busy.value = true
   error.value = ''
@@ -151,11 +201,18 @@ async function enter() {
 function logout() {
   // Capture authorization before clearing the browser session. A failed network
   // cleanup must not prevent a local logout.
-  if(sessionStorage.getItem('energy.token')) fetch('/api/v1/assistant/conversations',{method:'DELETE',headers:authHeaders(),keepalive:true}).catch(()=>{})
-  if(account.value)sessionStorage.removeItem('energy.assistant.'+account.value.user_id)
-  assistantVisible.value=false
+  if (sessionStorage.getItem('energy.token')) {
+    fetch('/api/v1/assistant/conversations', {
+      method: 'DELETE',
+      headers: authHeaders(),
+      keepalive: true,
+    }).catch(() => {})
+  }
+  if (account.value) sessionStorage.removeItem('energy.assistant.' + account.value.user_id)
+  assistantVisible.value = false
   if (account.value) sessionStorage.removeItem('energy.navigation.' + account.value.user_id)
   plannedDraft.value = null
+  mobileNavOpen.value = false
   sessionStorage.removeItem('energy.token')
   account.value = null
   branches.value = []
@@ -172,7 +229,29 @@ function expired() {
 function updatePhoneTicket() {
   phoneTicket.value = location.hash.slice(1)
 }
+/** Blocks wheel scroll-chaining to the background page whenever a modal overlay is open. */
+function guardModalWheel(event) {
+  if (!document.querySelector('.p-overlay-mask')) return
+  let node = event.target instanceof Element ? event.target : null
+  while (node && node !== document.body) {
+    if (node.classList?.contains('p-overlay-mask')) break
+    const style = getComputedStyle(node)
+    const canScrollY =
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      node.scrollHeight > node.clientHeight
+    if (canScrollY) {
+      const atTop = node.scrollTop <= 0 && event.deltaY < 0
+      const atBottom =
+        node.scrollTop + node.clientHeight >= node.scrollHeight - 1 &&
+        event.deltaY > 0
+      if (!atTop && !atBottom) return
+    }
+    node = node.parentElement
+  }
+  event.preventDefault()
+}
 onMounted(async () => {
+  window.addEventListener('wheel', guardModalWheel, { passive: false })
   if (phoneCapture) {
     window.addEventListener('hashchange', updatePhoneTicket)
     updatePhoneTicket()
@@ -189,22 +268,43 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  window.removeEventListener('wheel', guardModalWheel)
   window.removeEventListener('hashchange', updatePhoneTicket)
   window.removeEventListener('session-expired', expired)
 })
 </script>
 <template>
+  <Toast position="bottom-right" />
   <header class="app-header">
     <div class="app-bar">
       <div class="brand">
+        <button
+          v-if="account && !phoneCapture"
+          type="button"
+          class="mobile-menu-trigger"
+          aria-label="Открыть разделы"
+          @click="mobileNavOpen = true"
+        >
+          <AppIcon name="menu" :size="20" />
+        </button>
         <picture>
-          <source media="(max-width: 460px)" :srcset="stackedLogo" />
+          <source media="(max-width: 560px)" :srcset="stackedLogo" />
           <img :src="horizontalLogo" alt="Почта России" width="269" height="39" />
         </picture>
         <span class="brand-name">Энергоучёт</span>
       </div>
       <div v-if="account" class="identity">
-        <span class="identity-role">{{ roles[account.role] }}</span>
+        <button
+          type="button"
+          class="quiet-button assistant-launch"
+          :class="{ 'is-active': assistantVisible }"
+          :aria-expanded="assistantVisible"
+          @click="assistantPanel?.toggle()"
+        >
+          <AppIcon name="chat" :size="15" />
+          <span>{{ assistantBusy ? 'Помощник…' : 'Помощник' }}</span>
+        </button>
+        <span class="identity-badge">{{ roles[account.role] }}</span>
         <button type="button" class="quiet-button" @click="logout">Выйти</button>
       </div>
     </div>
@@ -214,8 +314,9 @@ onUnmounted(() => {
 
   <main v-else-if="!account" class="login">
     <section class="intro" aria-labelledby="intro-heading">
+      <span class="intro-badge">Управление энергоресурсами ОПС</span>
       <h1 id="intro-heading">Энергоучёт почтовых отделений</h1>
-      <p>Показания счётчиков, расходы и работы по обслуживанию в одном кабинете.</p>
+      <p>Показания счётчиков, анализ расхода и работы по обслуживанию в одном рабочем пространстве.</p>
       <img class="intro-art" :src="energyOffice" alt="" width="1536" height="1024" />
     </section>
     <form class="panel login-form" aria-labelledby="login-heading" @submit.prevent="enter">
@@ -230,15 +331,45 @@ onUnmounted(() => {
       </label>
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
       <Button class="login-submit" type="submit" label="Войти" :loading="busy" />
-      <details class="login-demo">
-        <summary>Тестовые пользователи</summary>
-        <p>manager, employee, head, operations, admin</p>
-        <p>Локальный пароль по умолчанию <code>PostCode-demo1!</code></p>
-      </details>
+      <div class="login-demo">
+        <div class="login-demo-title">Быстрый вход по демо-роли</div>
+        <div class="demo-roles" role="group" aria-label="Демо-роли">
+          <button
+            v-for="demo in demoAccounts"
+            :key="demo.login"
+            type="button"
+            class="demo-role-chip"
+            :class="{ active: login === demo.login }"
+            :disabled="busy"
+            @click="quickLogin(demo.login)"
+          >
+            {{ demo.label }}
+          </button>
+        </div>
+        <p>Локальный пароль по умолчанию: <code>PostCode-demo1!</code></p>
+      </div>
     </form>
   </main>
-  <div v-else class="app-shell" :class="{'with-assistant':assistantVisible}">
+
+  <div v-else class="app-shell" :class="{ 'with-assistant': assistantVisible }">
+    <Drawer v-model:visible="mobileNavOpen" header="Разделы" position="left" :style="{ width: '280px', maxWidth: '86vw' }">
+      <div class="mobile-drawer-role">{{ roles[account.role] }}</div>
+      <nav class="mobile-drawer-nav" aria-label="Мобильная навигация">
+        <button
+          v-for="name in availableSections"
+          :key="name"
+          type="button"
+          :aria-current="section === name || (branchWorksView && name === 'Реестр') ? 'page' : undefined"
+          @click="openSection(name)"
+        >
+          <SectionIcon :name="name" />
+          {{ name }}
+        </button>
+      </nav>
+    </Drawer>
+
     <nav class="section-nav" aria-label="Разделы">
+      <span class="section-nav-label">Кабинет</span>
       <button
         v-for="name in availableSections"
         :key="name"
@@ -250,32 +381,81 @@ onUnmounted(() => {
         {{ name }}
       </button>
     </nav>
+
     <main class="workspace" id="workspace">
       <div class="heading">
         <div class="heading-copy">
-          <button v-if="branchWorksView" type="button" class="quiet-button branch-back" @click="openRegistryCard(selected)">
-            <span aria-hidden="true">←</span> К карточке отделения
+          <button
+            v-if="branchWorksView"
+            type="button"
+            class="quiet-button branch-back"
+            @click="openRegistryCard(selected)"
+          >
+            <AppIcon name="arrowLeft" :size="15" />
+            К карточке отделения
           </button>
           <small v-if="subtitle" class="heading-context">{{ subtitle }}</small>
           <h1>{{ branchWorksView ? 'Заявки отделения' : section }}</h1>
         </div>
-        <label
-          v-if="
-            branches.length > 1 &&
-            !branchWorksView &&
-            !['Реестр', analyticsSection, adminSection, worksSection].includes(section)
-          "
-          class="branch-selector"
+        <div
+          v-if="!branchWorksView && !['Реестр', analyticsSection, adminSection, worksSection].includes(section)"
+          class="heading-controls"
         >
-          Отделение
-          <select v-model="selected">
-            <option v-for="b in branches" :key="b.branch_id" :value="b.branch_id">
-              {{ b.name }}
-            </option>
-          </select>
-        </label>
+          <label v-if="branches.length > 1" class="branch-selector">
+            Отделение
+            <Select
+              v-model="selected"
+              :options="branchOptions"
+              optionLabel="optionLabel"
+              optionValue="branch_id"
+              filter
+              filterPlaceholder="Поиск по названию или коду"
+              emptyFilterMessage="Отделения не найдены"
+              placeholder="Выберите отделение"
+            />
+          </label>
+          <div v-if="selected" class="heading-jumps">
+            <button type="button" class="quiet-button" @click="openRegistryCard(selected)">
+              <AppIcon name="building" :size="15" />
+              Карточка ОПС
+            </button>
+            <button
+              v-if="worksInMenu"
+              type="button"
+              class="quiet-button"
+              @click="openSection(worksSection, selected)"
+            >
+              <AppIcon name="clipboard" :size="15" />
+              Заявки ОПС
+            </button>
+            <button
+              v-if="availableSections.includes(analyticsSection)"
+              type="button"
+              class="quiet-button"
+              @click="openSection(analyticsSection)"
+            >
+              <AppIcon name="chart" :size="15" />
+              Аналитика
+            </button>
+          </div>
+        </div>
       </div>
-      <Assistant :key="account.user_id" :scope-id="account.user_id" :branches="branches" :branch="selected" :catalog="catalog" :role="account.role" @open="openSection" @work="openWork" @visibility="assistantVisible=$event" />
+
+      <Assistant
+        ref="assistantPanel"
+        :key="account.user_id"
+        :scope-id="account.user_id"
+        :branches="branches"
+        :branch="selected"
+        :page-context="assistantContext"
+        :catalog="catalog"
+        :role="account.role"
+        @open="openSection"
+        @work="openWork"
+        @visibility="assistantVisible = $event"
+        @busy="assistantBusy = $event"
+      />
+
       <Admin
         v-if="section === adminSection && account.can_administer"
         :branches="branches"
@@ -285,6 +465,7 @@ onUnmounted(() => {
       />
       <div v-else-if="section !== 'Реестр' && !selected" class="panel empty-panel">
         <h2>Нет доступных отделений</h2>
+        <p>Обратитесь к администратору для назначения доступа к отделениям.</p>
       </div>
       <Analytics
         v-else-if="section === analyticsSection"
@@ -292,17 +473,20 @@ onUnmounted(() => {
         :catalog="catalog"
         :scope-id="account.user_id"
         :role="account.role"
+        @context="setAssistantContext"
         @open="(id) => openSection('Учёт', id)"
         @works="(id) => openSection(worksSection, id)"
       />
       <component
         v-else
         :is="sections[section]"
-        :key="section + selected"
+        @context="setAssistantContext"
+        :key="section === 'Учёт' ? section + selected : section"
         :branches="branches"
         :branch="selected"
         :draft="plannedDraft"
         :navigation-request="operationsRequest"
+        :assistant-navigation="meteringRequest"
         @navigation-used="operationsRequest = null"
         :scope-id="account.user_id"
         @draft-used="plannedDraft = null"
@@ -313,13 +497,59 @@ onUnmounted(() => {
         :show-work-link="!worksInMenu"
         @open="(id) => openSection('Учёт', id)"
         @open-works="openBranchWorks"
+        @select-branch="(id) => { if (id) selected = id }"
       />
     </main>
   </div>
 </template>
 
 <style scoped>
-.branch-back { width: fit-content; margin-bottom: 6px; }
-@media(min-width:761px){.app-shell.with-assistant{margin-right:410px}}
-@media(min-width:761px) and (max-width:1250px){.app-shell.with-assistant{display:block}.with-assistant .section-nav{position:static;display:flex;overflow-x:auto;margin-bottom:20px}.with-assistant .section-nav button{width:auto;white-space:nowrap}}
+.branch-back { width: fit-content; margin-bottom: 8px; }
+.assistant-launch {
+  border: 1px solid var(--stroke);
+  background: var(--blue-soft);
+  color: var(--accent);
+}
+.assistant-launch:hover,
+.assistant-launch.is-active {
+  background: var(--blue-selected);
+  border-color: #9bb1ff;
+  color: var(--accent);
+}
+@media (min-width: 881px) {
+  .app-shell.with-assistant {
+    margin-right: 410px;
+  }
+}
+@media (min-width: 881px) and (max-width: 1550px) {
+  .app-shell.with-assistant {
+    display: block;
+  }
+  .with-assistant .section-nav {
+    position: static;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 8px;
+    overflow-x: auto;
+    margin-bottom: 18px;
+  }
+  .with-assistant .section-nav-label {
+    display: none;
+  }
+  .with-assistant .section-nav button {
+    width: auto;
+    min-height: 38px;
+    padding: 7px 12px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 560px) {
+  .assistant-launch {
+    gap: 5px;
+    padding-inline: 9px;
+  }
+}
 </style>

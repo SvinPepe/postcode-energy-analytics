@@ -23,6 +23,7 @@ import (
 )
 
 func (s Server) assistantRoutes(mux *http.ServeMux) {
+	s.chatRoutes(mux)
 	s.workspaceRoutes(mux)
 	mux.HandleFunc("DELETE /api/v1/assistant/conversations", s.protect(registry.Read, func(_ context.Context, a registry.Actor, _ *http.Request) (any, error) {
 		if s.Conversations != nil {
@@ -58,6 +59,12 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		Question       string `json:"question"`
 		Model          string `json:"model"`
 		ConversationID string `json:"conversation_id"`
+		Context        struct {
+			Section    string `json:"section"`
+			BranchID   string `json:"branch_id"`
+			ResourceID string `json:"resource_id"`
+			Period     string `json:"period"`
+		} `json:"context"`
 	}
 	if err := decode(r, &p); err != nil {
 		return nil, err
@@ -67,6 +74,31 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		return nil, metering.ErrInvalid
 	}
 	k := queryKey(r)
+	namedChat := r.PathValue("chat") != ""
+	if namedChat {
+		if _, err := s.getChat(actor, r); err != nil {
+			return nil, err
+		}
+		if p.ConversationID != "" {
+			return nil, metering.ErrInvalid
+		}
+		p.ConversationID = r.PathValue("chat")
+		if !slices.Contains([]string{"Реестр", "Учёт", "Эксплуатация", "Аналитика", "Администрирование", ""}, p.Context.Section) {
+			return nil, metering.ErrInvalid
+		}
+		k.BranchID = p.Context.BranchID
+		k.ResourceID = p.Context.ResourceID
+		k.Period = p.Context.Period
+		if k.BranchID == "" && len(actor.BranchIDs) > 0 {
+			k.BranchID = actor.BranchIDs[0]
+		}
+		if k.ResourceID == "" {
+			k.ResourceID = "water"
+		}
+		if k.Period == "" {
+			k.Period = time.Now().In(time.FixedZone("MSK", 3*60*60)).Format("2006-01")
+		}
+	}
 	if _, err := time.Parse("2006-01", k.Period); err != nil || k.ResourceID == "" || len(k.ResourceID) > 80 {
 		return nil, metering.ErrInvalid
 	}
@@ -118,7 +150,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			return assistant.Source{}, assistant.ErrAccess
 		}
 		ctx = analytics.WithBranches(ctx, actor.BranchIDs)
-		src := assistant.Source{ID: name, Key: name + ":" + k.BranchID + ":" + k.ResourceID + ":" + k.Period}
+		src := assistant.Source{ID: name, Key: name + ":" + k.BranchID + ":" + k.ResourceID + ":" + k.Period, Context: &assistant.SourceContext{BranchID: k.BranchID, ResourceID: k.ResourceID, Period: k.Period}}
 		switch name {
 		case "calculation":
 			src.Title = "Расход, показания и тарифы"
@@ -179,6 +211,9 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	sessionHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 	encoded, _ := json.Marshal([]any{k, p.Model, initialPermissions, fmt.Sprintf("%x", sessionHash), revision})
 	scope := fmt.Sprintf("%x", sha256.Sum256(encoded))
+	if namedChat {
+		scope = chatScope(actor)
+	}
 	conversationID := ""
 	var history []assistant.Message
 	if s.Conversations != nil {
@@ -238,11 +273,47 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			list, err := s.Registry.Branches(toolCtx, actor.BranchIDs, registry.BranchFilter{})
 			return assistant.Source{ID: name, Title: "Доступные отделения", Data: list}, err
 		case "network":
-			usage, err := s.Usage.Usage(toolCtx, actor.BranchIDs, selectedKey.ResourceID, selectedKey.Period)
+			ids := actor.BranchIDs
+			if args.BranchID != "" {
+				ids = []string{args.BranchID}
+			} else if namedChat && p.Context.BranchID != "" {
+				ids = []string{p.Context.BranchID}
+			}
+			networkActor := actor
+			networkActor.BranchIDs = ids
+			resourceIDs := []string{selectedKey.ResourceID}
+			if namedChat && p.Context.ResourceID == "" && args.ResourceID == "" {
+				cat, err := s.Registry.Catalog(toolCtx)
+				if err != nil {
+					return assistant.Source{}, err
+				}
+				resourceIDs = nil
+				for _, v := range cat.Resources {
+					resourceIDs = append(resourceIDs, v.ID)
+				}
+			}
+			if len(resourceIDs) > 1 {
+				rows := []assistant.Source{}
+				for _, id := range resourceIDs {
+					usage, err := s.Usage.Usage(toolCtx, ids, id, selectedKey.Period)
+					if err != nil {
+						return assistant.Source{}, err
+					}
+					key := selectedKey
+					key.ResourceID = id
+					cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, ids), networkActor, key)
+					if err != nil {
+						return assistant.Source{}, err
+					}
+					rows = append(rows, assistant.Source{ID: "network", Title: id, Data: map[string]any{"usage": usage, "alerts": cards}})
+				}
+				return assistant.Source{ID: name, Title: "Проверка всех ресурсов", Data: map[string]any{"resources": rows}}, nil
+			}
+			usage, err := s.Usage.Usage(toolCtx, ids, selectedKey.ResourceID, selectedKey.Period)
 			if err != nil {
 				return assistant.Source{}, err
 			}
-			cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, actor.BranchIDs), actor, selectedKey)
+			cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, ids), networkActor, selectedKey)
 			return assistant.Source{ID: name, Title: "Проверка доступных отделений", Data: map[string]any{"usage": usage, "alerts": cards}}, err
 		case "calculation", "alerts", "works":
 			return read(toolCtx, name, selectedKey)
@@ -254,7 +325,17 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	if err != nil {
 		return nil, err
 	}
-	contextInfo, _ := json.Marshal(map[string]any{"today": time.Now().In(time.FixedZone("MSK", 3*60*60)).Format(time.DateOnly), "work_types": catalog.WorkTypes, "resources": catalog.Resources, "branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period})
+	page := map[string]any{"branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period}
+	if namedChat {
+		page = map[string]any{"section": p.Context.Section, "branch_id": p.Context.BranchID, "resource_id": p.Context.ResourceID, "period": k.Period, "empty_branch_means": "все доступные отделения", "empty_resource_means": "все ресурсы"}
+		if p.Context.BranchID == "" || p.Context.ResourceID == "" {
+			service.FallbackTools = []string{"network"}
+			broker = func(c context.Context, name string) (assistant.Source, error) {
+				return service.Call(c, name, json.RawMessage(`{}`))
+			}
+		}
+	}
+	contextInfo, _ := json.Marshal(map[string]any{"today": time.Now().In(time.FixedZone("MSK", 3*60*60)).Format(time.DateOnly), "work_types": catalog.WorkTypes, "resources": catalog.Resources, "page": page, "branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period})
 	history = append(history, assistant.Message{Role: "system", Content: "Серверный контекст: " + string(contextInfo)})
 	reply, err := service.AskWithHistory(ctx, p.Model, p.Question, history, broker, check)
 	if errors.Is(err, assistant.ErrAccess) {
@@ -269,7 +350,13 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	reply.RequestID = requestID
 	reply.ConversationID = conversationID
 	if s.Conversations != nil {
-		if err := s.Conversations.Finish(conversationID, actor.UserID, scope, p.Question, reply.Answer, true); err != nil {
+		var err error
+		if namedChat {
+			err = s.Conversations.FinishChat(conversationID, actor.UserID, scope, p.Question, reply)
+		} else {
+			err = s.Conversations.Finish(conversationID, actor.UserID, scope, p.Question, reply.Answer, true)
+		}
+		if err != nil {
 			return nil, err
 		}
 		released = true
