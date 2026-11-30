@@ -5,6 +5,7 @@ import {
   diffDecimal,
   compareDecimal,
   prevPeriod,
+  shiftPeriod,
   isExternalUrl,
   resourceTitle,
   periodQuery,
@@ -21,9 +22,11 @@ test('diffDecimal and compareDecimal avoid float drift', () => {
   assert.equal(compareDecimal('19', '20'), -1)
 })
 
-test('prevPeriod handles year wrap and invalid input', () => {
+test('prevPeriod and shiftPeriod handle year wrap and invalid input', () => {
   assert.equal(prevPeriod('2026-10'), '2026-09')
   assert.equal(prevPeriod('2026-01'), '2025-12')
+  assert.equal(shiftPeriod('2026-10', -5), '2026-05')
+  assert.equal(shiftPeriod('2026-02', -3), '2025-11')
   assert.equal(prevPeriod('invalid'), '')
 })
 

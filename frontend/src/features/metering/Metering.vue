@@ -1,11 +1,15 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
+import Tag from 'primevue/tag'
+import { useToast } from 'primevue/usetoast'
 import {
   api,
   apiBlob,
@@ -16,15 +20,19 @@ import {
   number,
   periodQuery,
   prevPeriod,
+  shiftPeriod,
 } from '../../api'
+import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
 
 const PhotoReading = defineAsyncComponent(() => import('./PhotoReading.vue'))
 const props = defineProps(['branch', 'role'])
+const toast = useToast()
 const url = branchPath(props.branch)
 const period = ref('2026-10')
 const resources = ref([])
 const resource = ref('')
 const usage = ref([])
+const history = ref([])
 const loading = ref(true)
 const loadError = ref('')
 const actionKind = ref('')
@@ -54,8 +62,24 @@ const current = computed(() => usage.value.at(-1))
 const active = computed(() => resources.value.find((r) => r.resource_id === resource.value))
 const meters = computed(() =>
   current.value?.period === period.value && current.value?.resource_id === resource.value
-    ? current.value.meters : [],
+    ? current.value.meters
+    : [],
 )
+const resourceOptions = computed(() =>
+  resources.value.map((r) => ({ ...r, label: `${r.name} · ${r.unit_label}` })),
+)
+const eventOptions = [
+  { value: 'replacement', label: 'Замена счётчика' },
+  { value: 'reset', label: 'Сброс счётчика' },
+]
+const exportKindOptions = [
+  { value: 'calculation', label: 'Расчёт' },
+  { value: 'readings', label: 'Показания' },
+]
+const exportFormatOptions = [
+  { value: 'xlsx', label: 'Excel (.xlsx)' },
+  { value: 'csv', label: 'CSV' },
+]
 const unit = computed(() => active.value?.unit_label || active.value?.unit || '')
 const canRecord = computed(() => props.role === 'employee')
 const canExport = computed(() => current.value?.period === period.value && !loading.value)
@@ -80,6 +104,15 @@ const rowStatuses = {
 const eventNames = { replacement: 'Замена счётчика', reset: 'Сброс счётчика' }
 const decimalInput = (input) => input.trim().replace(',', '.')
 
+const chartSeries = computed(() => {
+  const byPeriod = new Map()
+  for (const row of history.value) byPeriod.set(row.period, row)
+  for (const row of usage.value) {
+    if (row?.period) byPeriod.set(row.period, row)
+  }
+  return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period))
+})
+
 function calculationIssue(item) {
   const reason = item.coverage === 'complete' ? item.cost_status : item.coverage
   return reason === 'complete' ? '' : statuses[reason]
@@ -101,6 +134,7 @@ async function load() {
   const requestedPeriod = period.value
   if (!requestedResource || !requestedPeriod) {
     usage.value = []
+    history.value = []
     loading.value = false
     return
   }
@@ -109,17 +143,29 @@ async function load() {
   try {
     const previous = prevPeriod(requestedPeriod)
     const periods = previous ? [previous, requestedPeriod] : [requestedPeriod]
-    const result = await Promise.all(
-      periods.map((p) => api(url + '/calculation' + periodQuery(p, requestedResource))),
-    )
+    const fromPeriod = shiftPeriod(requestedPeriod, -11) || previous || requestedPeriod
+    const [result, hist] = await Promise.all([
+      Promise.all(periods.map((p) => api(url + '/calculation' + periodQuery(p, requestedResource)))),
+      api(
+        url +
+          '/usage?resource_id=' +
+          encodeURIComponent(requestedResource) +
+          '&from=' +
+          encodeURIComponent(fromPeriod) +
+          '&to=' +
+          encodeURIComponent(requestedPeriod),
+      ).catch(() => []),
+    ])
     if (id !== request) return
     usage.value = result
+    history.value = Array.isArray(hist) ? hist : []
     if (!meters.value.some((item) => item.meter_id === meter.value)) {
       meter.value = meters.value[0]?.meter_id || ''
     }
   } catch (err) {
     if (id !== request) return
     usage.value = []
+    history.value = []
     loadError.value = err.status === 404 ? noMetersMessage(requestedResource) : err.message
   } finally {
     if (id === request) loading.value = false
@@ -137,11 +183,17 @@ onMounted(async () => {
   }
 })
 
+function selectPeriod(nextPeriod) {
+  if (!nextPeriod || nextPeriod === period.value) return
+  period.value = nextPeriod
+  changePeriod()
+}
+
 function changePeriod() {
   if (period.value) {
     const [year, month] = period.value.split('-').map(Number)
     const last = new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate()
-    date.value = `${period.value}-${last}`
+    date.value = `${period.value}-${String(last).padStart(2, '0')}`
     event.value.event_date = date.value
   }
   load()
@@ -168,6 +220,12 @@ function saveReading() {
       body: { meter_id: meter.value, reading_date: date.value, value: decimalInput(value.value) },
     })
     message.value = result.unchanged ? 'Показание уже сохранено' : 'Показание сохранено'
+    toast.add({
+      severity: result.unchanged ? 'info' : 'success',
+      summary: message.value,
+      detail: `${meter.value} · ${date.value}`,
+      life: 2800,
+    })
     value.value = ''
     await load()
   })
@@ -220,6 +278,12 @@ function importReadings(filename, source) {
   return runAction('csv', async () => {
     try {
       report.value = await api(url + '/readings/import-report', { method: 'POST', csv: true, body: await source() })
+      toast.add({
+        severity: report.value.rejected ? 'warn' : 'success',
+        summary: 'Импорт CSV завершён',
+        detail: `Добавлено: ${report.value.inserted}, совпало: ${report.value.unchanged}, отклонено: ${report.value.rejected}`,
+        life: 3600,
+      })
     } catch (err) {
       csvName.value = ''
       throw err
@@ -233,7 +297,7 @@ async function usePhotoReading(reading) {
   value.value = reading.value
   readingMethod.value = 'manual'
   await nextTick()
-  readingInput.value?.focus()
+  readingInput.value?.$el?.focus?.() || readingInput.value?.focus?.()
 }
 
 function saveEvent() {
@@ -248,6 +312,7 @@ function saveEvent() {
       },
     })
     message.value = result.unchanged ? 'Событие уже записано' : 'Событие сохранено, расчёты обновлены'
+    toast.add({ severity: 'success', summary: message.value, life: 3000 })
     event.value.previous_final = ''
     event.value.new_initial = ''
     await load()
@@ -257,7 +322,10 @@ function saveEvent() {
 function download() {
   return runAction('export', async () => {
     const query = new URLSearchParams({
-      resource_id: resource.value, period: period.value, kind: exportKind.value, format: exportFormat.value,
+      resource_id: resource.value,
+      period: period.value,
+      kind: exportKind.value,
+      format: exportFormat.value,
     })
     const blob = await apiBlob(url + '/metering/export?' + query)
     const objectURL = URL.createObjectURL(blob)
@@ -272,22 +340,50 @@ function download() {
 
 <template>
   <div class="panel metering-filters">
-    <div class="fields toolbar">
-      <label>Ресурс
-        <select v-model="resource" :disabled="!resources.length || busy" @change="load">
-          <option v-for="item in resources" :key="item.resource_id" :value="item.resource_id">
-            {{ item.name }} · {{ item.unit_label }}
-          </option>
-        </select>
+    <div class="metering-filter-grid">
+      <label>
+        Ресурс
+        <Select
+          v-model="resource"
+          :options="resourceOptions"
+          optionLabel="label"
+          optionValue="resource_id"
+          :disabled="!resources.length || busy"
+          placeholder="Выберите ресурс"
+          @change="load"
+        />
       </label>
-      <label>Расчётный месяц
+      <label>
+        Расчётный месяц
         <input v-model="period" type="month" :disabled="!resources.length || busy" @change="changePeriod" />
       </label>
+      <div v-if="current" class="filter-status-box">
+        <small>Статус расчёта</small>
+        <Tag
+          :value="calculationIssue(current) ? calculationIssue(current) : 'Полные данные'"
+          :severity="calculationIssue(current) ? 'warn' : 'success'"
+        />
+      </div>
+    </div>
+  </div>
+
+  <div v-if="current && !loadError && !loading" class="kpi-grid">
+    <div class="kpi-card">
+      <small>Расход · {{ current.period }}</small>
+      <strong>{{ current.quantity != null ? `${number(current.quantity)} ${unit}` : 'Нет данных' }}</strong>
+    </div>
+    <div class="kpi-card">
+      <small>Стоимость · {{ current.period }}</small>
+      <strong>{{ current.cost_rub != null ? money(current.cost_rub) : 'Нет точной суммы' }}</strong>
+    </div>
+    <div class="kpi-card">
+      <small>Приборов учёта в расчёте</small>
+      <strong>{{ current.meters?.length || 0 }}</strong>
     </div>
   </div>
 
   <section v-if="canRecord && resources.length" class="panel metering-write" aria-labelledby="reading-heading">
-    <h2 id="reading-heading">Показания прибора</h2>
+    <h2 id="reading-heading">Передача показаний</h2>
     <Tabs v-model:value="readingMethod" unstyled>
       <TabList :pt="{ tabList: { class: 'reading-methods', 'aria-label': 'Способ передачи показаний' }, activeBar: { hidden: true } }">
         <Tab value="manual" class="reading-tab">Вручную</Tab>
@@ -300,39 +396,73 @@ function download() {
           <template v-else-if="meters.length">
             <form @submit.prevent="saveReading">
               <div class="reading-fields">
-                <label>Прибор
-                  <select v-model="meter" :disabled="busy"><option v-for="item in meters" :key="item.meter_id" :value="item.meter_id">{{ item.meter_id }}</option></select>
+                <label>
+                  Прибор
+                  <Select
+                    v-model="meter"
+                    :options="meters"
+                    optionLabel="meter_id"
+                    optionValue="meter_id"
+                    :disabled="busy"
+                  />
                 </label>
-                <label>Дата замера<input v-model="date" type="date" required /></label>
-                <label>Накопительное значение, {{ unit }}<input ref="readingInput" v-model="value" inputmode="decimal" required
-                  :aria-describedby="actionKind === 'reading' && actionError ? 'reading-error' : undefined" /></label>
+                <label>
+                  Дата замера
+                  <input v-model="date" type="date" required />
+                </label>
+                <label>
+                  Накопительное значение, {{ unit }}
+                  <InputText
+                    ref="readingInput"
+                    v-model="value"
+                    inputmode="decimal"
+                    placeholder="Например: 1268"
+                    required
+                    :aria-describedby="actionKind === 'reading' && actionError ? 'reading-error' : undefined"
+                  />
+                </label>
               </div>
               <div class="reading-actions">
                 <Button type="submit" label="Сохранить показание" :disabled="busy || loading" />
                 <p>Замер за ту же дату обновит предыдущее значение.</p>
               </div>
               <p v-if="actionKind === 'reading' && actionError" id="reading-error" class="notice notice-error" role="alert">{{ actionError }}</p>
-              <p v-if="actionKind === 'reading' && message" role="status">{{ message }}</p>
+              <p v-if="actionKind === 'reading' && message" class="notice notice-info" role="status">{{ message }}</p>
             </form>
 
             <details class="counter-event">
               <summary>Замена или сброс счётчика</summary>
               <form @submit.prevent="saveEvent">
-                <p>Укажите два показания на конец дня: последнее по старой шкале и первое по новой.</p>
-                <div class="fields">
-                  <label>Прибор
-                    <select v-model="meter" :disabled="busy"><option v-for="item in meters" :key="item.meter_id" :value="item.meter_id">{{ item.meter_id }}</option></select>
+                <p class="reading-help">Укажите два показания на конец дня: последнее по старой шкале и первое по новой.</p>
+                <div class="event-fields">
+                  <label>
+                    Прибор
+                    <Select
+                      v-model="meter"
+                      :options="meters"
+                      optionLabel="meter_id"
+                      optionValue="meter_id"
+                      :disabled="busy"
+                    />
                   </label>
-                  <label>Событие
-                    <select v-model="event.kind"><option v-for="(label, kind) in eventNames" :key="kind" :value="kind">{{ label }}</option></select>
+                  <label>
+                    Событие
+                    <Select
+                      v-model="event.kind"
+                      :options="eventOptions"
+                      optionLabel="label"
+                      optionValue="value"
+                    />
                   </label>
                   <label>Дата события<input v-model="event.event_date" type="date" required /></label>
-                  <label>Последнее показание, {{ unit }}<input v-model="event.previous_final" inputmode="decimal" required /></label>
-                  <label>Первое показание, {{ unit }}<input v-model="event.new_initial" inputmode="decimal" required /></label>
-                  <Button type="submit" label="Зафиксировать событие" :disabled="busy || loading" />
+                  <label>Последнее показание, {{ unit }}<InputText v-model="event.previous_final" inputmode="decimal" required /></label>
+                  <label>Первое показание, {{ unit }}<InputText v-model="event.new_initial" inputmode="decimal" required /></label>
+                </div>
+                <div class="reading-actions">
+                  <Button type="submit" label="Зафиксировать событие" severity="secondary" :disabled="busy || loading" />
                 </div>
                 <p v-if="actionKind === 'event' && actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
-                <p v-if="actionKind === 'event' && message" role="status">{{ message }}</p>
+                <p v-if="actionKind === 'event' && message" class="notice notice-info" role="status">{{ message }}</p>
               </form>
             </details>
           </template>
@@ -342,26 +472,50 @@ function download() {
         <TabPanel value="photo" class="reading-panel">
           <p v-if="loading && !meters.length" class="reading-help" role="status">Загружаем приборы…</p>
           <template v-else-if="meter && meters.length">
-            <label class="reading-meter">Прибор
-              <select v-model="meter" :disabled="busy || loading">
-                <option v-for="item in meters" :key="item.meter_id" :value="item.meter_id">{{ item.meter_id }}</option>
-              </select>
+            <label class="reading-meter">
+              Прибор
+              <Select
+                v-model="meter"
+                :options="meters"
+                optionLabel="meter_id"
+                optionValue="meter_id"
+                :disabled="busy || loading"
+              />
             </label>
-            <PhotoReading :branch-path="url" :meter="meter" :resource="resource" :period="period"
-              :disabled="busy || loading" :active="readingMethod === 'photo'" @use-reading="usePhotoReading" />
+            <PhotoReading
+              :branch-path="url"
+              :meter="meter"
+              :resource="resource"
+              :period="period"
+              :disabled="busy || loading"
+              :active="readingMethod === 'photo'"
+              @use-reading="usePhotoReading"
+            />
           </template>
           <p v-else class="reading-help">{{ loadError || 'Выберите ресурс и месяц, чтобы указать прибор.' }}</p>
         </TabPanel>
 
         <TabPanel value="csv" class="reading-panel">
-          <div class="csv-dropzone" :class="{ dragging: draggingCSV }" @dragover.prevent="draggingCSV = !busy"
-            @dragleave="draggingCSV = false" @drop.prevent="dropCSV($event.dataTransfer.files)">
+          <div
+            class="csv-dropzone"
+            :class="{ dragging: draggingCSV }"
+            @dragover.prevent="draggingCSV = !busy"
+            @dragleave="draggingCSV = false"
+            @drop.prevent="dropCSV($event.dataTransfer.files)"
+          >
             <div class="csv-dropzone-copy">
               <strong>Загрузите показания из CSV</strong>
               <p id="csv-rules"><span class="csv-drag-hint">Перетащите сюда один файл или выберите его. </span>CSV до 2 МБ.</p>
             </div>
-            <input ref="csvInput" hidden type="file" accept=".csv,text/csv" aria-label="Файл с показаниями CSV"
-              :disabled="busy" @change="selectCSV($event.target)" />
+            <input
+              ref="csvInput"
+              hidden
+              type="file"
+              accept=".csv,text/csv"
+              aria-label="Файл с показаниями CSV"
+              :disabled="busy"
+              @change="selectCSV($event.target)"
+            />
             <Button type="button" label="Выбрать CSV" aria-describedby="csv-rules" :disabled="busy" @click="csvInput?.click()" />
           </div>
 
@@ -379,12 +533,14 @@ function download() {
               <p class="import-count">Совпало <strong>{{ report.unchanged }}</strong></p>
               <p class="import-count rejected">Отклонено <strong>{{ report.rejected }}</strong></p>
             </div>
-            <div class="metering-table" role="region" aria-label="Строки отчёта импорта" tabindex="0">
+            <div class="table-wrap" role="region" aria-label="Строки отчёта импорта" tabindex="0">
               <table>
                 <thead><tr><th scope="col">Строка</th><th scope="col">Прибор</th><th scope="col">Дата</th><th scope="col">Статус</th><th scope="col">Подробности</th></tr></thead>
                 <tbody>
                   <tr v-for="(row, index) in report.rows" :key="index">
-                    <td>{{ row.line }}</td><td>{{ row.meter_id || '—' }}</td><td>{{ row.reading_date || '—' }}</td>
+                    <td>{{ row.line }}</td>
+                    <td>{{ row.meter_id || '—' }}</td>
+                    <td>{{ row.reading_date || '—' }}</td>
                     <td><span :class="['metering-status', row.status]">{{ rowStatuses[row.status] }}</span></td>
                     <td>{{ row.message || '—' }}</td>
                   </tr>
@@ -398,33 +554,62 @@ function download() {
   </section>
 
   <section class="panel metering" :aria-busy="loading" aria-labelledby="usage-heading">
-    <h2 id="usage-heading">Расход и стоимость</h2>
-    <p v-if="loadError" role="alert">{{ loadError }}</p>
-    <p v-else-if="loading" role="status">Загружаем расчёт…</p>
+    <div class="toolbar">
+      <h2 id="usage-heading">Расход и стоимость</h2>
+      <form v-if="canExport" class="export-bar" @submit.prevent="download">
+        <Select v-model="exportKind" :options="exportKindOptions" optionLabel="label" optionValue="value" class="export-select" aria-label="Что выгрузить" />
+        <Select v-model="exportFormat" :options="exportFormatOptions" optionLabel="label" optionValue="value" class="export-select" aria-label="Формат выгрузки" />
+        <Button type="submit" label="Скачать" severity="secondary" outlined size="small" :disabled="busy" />
+      </form>
+    </div>
+    <p v-if="actionKind === 'export' && actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
+
+    <p v-if="loadError" class="notice notice-error" role="alert">{{ loadError }}</p>
+    <p v-else-if="loading" class="reading-help" role="status">Загружаем расчёт…</p>
     <p v-else-if="!resources.length">У отделения пока нет приборов учёта.</p>
     <p v-else-if="!period">Выберите расчётный месяц.</p>
     <template v-else>
-      <div class="metering-table">
+      <MonthlyTrendChart
+        v-if="chartSeries.length >= 2"
+        :items="chartSeries"
+        :active-period="period"
+        :unit="unit"
+        @select="selectPeriod"
+      />
+
+      <p v-if="current && calculationIssue(current)" class="notice calculation-issue">
+        {{ period }} · {{ calculationIssue(current) }}
+      </p>
+
+      <div class="table-wrap metering-table">
         <table>
           <thead>
-            <tr><th scope="col">Месяц</th><th scope="col">Расход</th><th scope="col">Стоимость</th></tr>
+            <tr>
+              <th scope="col">Месяц</th>
+              <th scope="col">Расход</th>
+              <th scope="col">Стоимость</th>
+              <th scope="col">Полнота</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="item in usage" :key="item.period" :class="{ 'current-period': item.period === period }">
               <td>{{ item.period }}</td>
               <td><template v-if="item.quantity != null">{{ number(item.quantity) }} {{ unit }}</template><template v-else>—</template></td>
               <td><template v-if="item.cost_rub != null">{{ money(item.cost_rub) }}</template><template v-else>—</template></td>
+              <td>
+                <Tag
+                  :value="calculationIssue(item) || 'Полные данные'"
+                  :severity="calculationIssue(item) ? 'warn' : 'success'"
+                />
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-if="current && calculationIssue(current)" class="notice calculation-issue">
-        {{ period }} · {{ calculationIssue(current) }}
-      </p>
 
-      <details v-for="item in usage" :key="item.calculation_id">
+      <details v-for="item in usage" :key="item.calculation_id" :open="item.period === period">
         <summary>Приборы и тарифы · {{ item.period }}</summary>
-        <div v-for="contribution in item.meters" :key="contribution.meter_id">
+        <div v-for="contribution in item.meters" :key="contribution.meter_id" class="meter-breakdown">
           <strong>{{ contribution.meter_id }}</strong>
           <p v-for="reading in contribution.readings" :key="reading.reading_date">
             {{ reading.reading_date }} · {{ number(reading.value) }} {{ unit }}
@@ -444,33 +629,70 @@ function download() {
           </p>
         </div>
       </details>
-
-      <form v-if="canExport" class="fields metering-actions" @submit.prevent="download">
-        <label>Выгрузить
-          <select v-model="exportKind"><option value="calculation">Расчёт</option><option value="readings">Показания</option></select>
-        </label>
-        <label>Формат
-          <select v-model="exportFormat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option></select>
-        </label>
-        <Button type="submit" label="Скачать" :disabled="busy" />
-      </form>
-      <p v-if="actionKind === 'export' && actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
     </template>
   </section>
 </template>
 
 <style scoped>
-.metering-table { overflow-x: auto; }
-.metering-table td { font-variant-numeric: tabular-nums; }
-.metering .current-period { background: var(--blue-soft); font-weight: 600; }
-.metering-filters .toolbar { justify-content: flex-start; margin: 0; }
-.metering-filters .toolbar label { margin: 0; }
-.metering-filters .toolbar label:first-child { min-width: min(225px, 100%); }
-.metering details { padding: 11px 13px; border: 1px solid var(--stroke); border-radius: 10px; }
-.metering details > div { margin-top: 10px; }
-.metering-actions { margin-top: 16px; }
-.metering-write h2, .metering h2 { margin: 0 0 16px; }
-.calculation-issue { margin: 12px 0; }
+.metering-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.3fr) minmax(170px, 1fr) auto;
+  align-items: end;
+  gap: 14px 18px;
+}
+.metering-filter-grid label {
+  margin: 0;
+}
+.filter-status-box {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.filter-status-box small {
+  font-size: 12px;
+}
+.metering-table td {
+  font-variant-numeric: tabular-nums;
+}
+.metering .current-period {
+  background: var(--blue-soft);
+  font-weight: 600;
+}
+.metering details {
+  padding: 12px 14px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.meter-breakdown {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--stroke);
+}
+.meter-breakdown p {
+  margin: 4px 0;
+  font-size: 13.5px;
+}
+.metering-write h2,
+.metering h2 {
+  margin: 0;
+}
+.metering-write h2 {
+  margin-bottom: 14px;
+}
+.calculation-issue {
+  margin: 12px 0;
+}
+.export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.export-select {
+  width: auto;
+  min-width: 145px;
+}
 :deep(.reading-methods) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -482,7 +704,7 @@ function download() {
   background: var(--surface-soft);
 }
 .reading-tab {
-  min-height: 44px;
+  min-height: 42px;
   padding: 6px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -490,38 +712,135 @@ function download() {
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
+  cursor: pointer;
 }
-.reading-tab:hover { background: var(--blue-soft); }
-.reading-tab[aria-selected='true'] { border-color: var(--stroke); background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px #161e7614; }
-:deep(.reading-panel) { min-width: 0; padding-block-start: 20px; }
-.reading-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 12px; }
-.reading-fields label, .reading-meter { margin: 0; }
-.reading-meter { max-width: 300px; margin-bottom: 16px; }
-.reading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
-.reading-actions p, .reading-help { color: var(--muted); font-size: 14px; }
-.counter-event { margin-top: 10px; border-top: 1px solid var(--stroke); padding-top: 14px; }
+.reading-tab:hover {
+  background: var(--blue-soft);
+}
+.reading-tab[aria-selected='true'] {
+  border-color: var(--stroke);
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #161e7614;
+}
+:deep(.reading-panel) {
+  min-width: 0;
+  padding-block-start: 18px;
+}
+.reading-fields,
+.event-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+}
+.reading-fields label,
+.event-fields label,
+.reading-meter {
+  margin: 0;
+}
+.reading-fields :deep(input),
+.event-fields :deep(input) {
+  width: 100%;
+}
+.reading-meter {
+  max-width: 300px;
+  margin-bottom: 16px;
+}
+.reading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 14px;
+}
+.reading-actions p,
+.reading-help {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin: 0;
+}
+.counter-event {
+  margin-top: 16px;
+  border-top: 1px solid var(--stroke);
+  padding-top: 14px;
+}
+.counter-event .reading-help {
+  margin: 8px 0 12px;
+}
 .csv-dropzone {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 16px;
-  border: 1px dashed var(--control-stroke);
-  border-radius: 12px;
+  gap: 10px 16px;
+  padding: 18px;
+  border: 1.5px dashed var(--control-stroke);
+  border-radius: 14px;
   background: var(--surface-soft);
 }
-.csv-dropzone.dragging { border-color: var(--action); background: var(--blue-soft); }
-.csv-dropzone-copy p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
-.csv-dropzone .p-button, .import-example .p-button { margin: 0; }
-.import-example, .import-report { margin-top: 14px; }
-.import-report h3 { margin: 0; }
-.import-report .reading-help { margin: 4px 0; overflow-wrap: anywhere; }
-.import-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
-.import-count, .metering-status { display: inline-block; padding: 2px 8px; border-radius: 8px; background: var(--canvas); color: var(--ink); }
-.import-count { margin: 0; padding: 5px 8px; font-size: 13px; }
-.import-count strong { margin-left: 3px; font-variant-numeric: tabular-nums; }
-.inserted { background: var(--success-bg); color: var(--success-ink); }
-.rejected { background: var(--danger-bg); color: var(--danger-ink); }
-@media (pointer: coarse) { .csv-drag-hint { display: none; } }
+.csv-dropzone.dragging {
+  border-color: var(--action);
+  background: var(--blue-soft);
+}
+.csv-dropzone-copy p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.csv-dropzone .p-button,
+.import-example .p-button {
+  margin: 0;
+}
+.import-example,
+.import-report {
+  margin-top: 14px;
+}
+.import-report h3 {
+  margin: 0;
+}
+.import-report .reading-help {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.import-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 10px;
+}
+.import-count,
+.metering-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.import-count {
+  margin: 0;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.import-count strong {
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.inserted {
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+.rejected {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+@media (max-width: 820px) {
+  .metering-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (pointer: coarse) {
+  .csv-drag-hint {
+    display: none;
+  }
+}
 </style>
