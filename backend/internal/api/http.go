@@ -206,6 +206,7 @@ func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.
 }
 
 func (s Server) Routes(mux *http.ServeMux) {
+	s.planningRoutes(mux)
 	const root = "/api/v1"
 	const branch = root + "/branches/{branch}"
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

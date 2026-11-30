@@ -1,0 +1,48 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"postcode.energy/backend/internal/operations"
+	"postcode.energy/backend/internal/registry"
+)
+
+func (s Server) planningRoutes(mux *http.ServeMux) {
+	planner, ok := s.Works.(operations.Planner)
+	if !ok {
+		return
+	}
+	const root = "/api/v1"
+	mux.HandleFunc("PUT "+root+"/branches/{branch}/works/{work}/contractor", s.protect(registry.Assign, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		var p struct {
+			ID string `json:"contractor_id"`
+		}
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		return planner.SetContractor(ctx, r.PathValue("branch"), r.PathValue("work"), p.ID)
+	}))
+	mux.HandleFunc("GET "+root+"/contractors", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		return planner.Contractors(ctx, a.BranchIDs)
+	}))
+	mux.HandleFunc("GET "+root+"/reminders", s.protect(registry.Read, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		return planner.Reminders(ctx, a.BranchIDs)
+	}))
+	mux.HandleFunc("POST "+root+"/branches/{branch}/planned-works", s.protect(registry.PlanWork, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		var p operations.PlanInput
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		if a.Role != "operations" && p.Assignee != "" {
+			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя доступно эксплуатации"}
+		}
+		return planner.Plan(ctx, r.PathValue("branch"), p)
+	}))
+	mux.HandleFunc("POST "+root+"/branches/{branch}/works/{work}/transition", s.protect(registry.Assign, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
+		var p operations.TransitionInput
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		return planner.Transition(ctx, r.PathValue("branch"), r.PathValue("work"), p)
+	}))
+}

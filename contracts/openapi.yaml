@@ -1001,6 +1001,123 @@ paths:
           $ref: "#/components/responses/Error403"
         "404":
           $ref: "#/components/responses/Error404"
+  /branches/{branch}/planned-works:
+    post:
+      operationId: planWork
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlanWork"}
+      responses:
+        "200":
+          description: Successful result
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Work"}
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+  /branches/{branch}/works/{work}/transition:
+    post:
+      operationId: transitionWork
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+        - {name: work, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TransitionWork"}
+      responses:
+        "200":
+          description: Successful result
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Work"}
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+  /contractors:
+    get:
+      operationId: contractors
+      responses:
+        "200":
+          description: Successful result
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Contractor"}}
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+  /reminders:
+    get:
+      operationId: reminders
+      responses:
+        "200":
+          description: Successful result
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Reminder"}}
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+  /branches/{branch}/works/{work}/contractor:
+    put:
+      operationId: setWorkContractor
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+        - {name: work, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contractor_id]
+              properties:
+                contractor_id: {type: string}
+      responses:
+        "200":
+          description: Updated contractor
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Work"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
 components:
   securitySchemes:
     bearerAuth:
@@ -1920,16 +2037,22 @@ components:
           minLength: 1
         alert_id:
           type: string
-          minLength: 1
         original_basis:
-          $ref: "#/components/schemas/Alert"
+          anyOf:
+            - $ref: "#/components/schemas/Alert"
+            - type: "null"
         current_calculation_ref:
-          $ref: "#/components/schemas/Key"
+          anyOf:
+            - $ref: "#/components/schemas/Key"
+            - type: "null"
         status:
           type: string
           enum:
             - requested
             - assigned
+            - in_progress
+            - completed
+            - cancelled
         assignee:
           anyOf:
             - type: string
@@ -1940,6 +2063,12 @@ components:
             - type: string
               format: date
             - type: "null"
+        title: {type: string}
+        work_type: {type: [string, "null"]}
+        contractor_id: {type: [string, "null"]}
+        result: {type: string}
+        external_id: {type: [string, "null"]}
+        completed_on: {type: [string, "null"], format: date}
     RequestWork:
       type: object
       additionalProperties: false
@@ -2334,3 +2463,40 @@ components:
             $ref: "#/components/schemas/AnalyticsRow"
         summary:
           $ref: "#/components/schemas/AnalyticsSummary"
+
+    PlanWork:
+      type: object
+      additionalProperties: false
+      required: [title, work_type, due_date]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 500}
+        work_type: {type: string, minLength: 1}
+        assignee: {type: string, maxLength: 200}
+        due_date: {type: string, format: date}
+        contractor_id: {type: string}
+    TransitionWork:
+      type: object
+      additionalProperties: false
+      required: [from_status, status, result]
+      properties:
+        from_status: {type: string, enum: [requested, assigned, in_progress]}
+        status: {type: string, enum: [in_progress, completed, cancelled]}
+        result: {type: string, maxLength: 4000}
+    Contractor:
+      type: object
+      required: [contractor_id, region_id, name, work_type]
+      properties:
+        contractor_id: {type: string}
+        region_id: {type: string}
+        name: {type: string}
+        work_type: {type: string}
+    Reminder:
+      type: object
+      required: [reminder_id, work_id, branch_id, title, scheduled_on, status]
+      properties:
+        reminder_id: {type: string}
+        work_id: {type: string, format: uuid}
+        branch_id: {type: string}
+        title: {type: string}
+        scheduled_on: {type: string, format: date}
+        status: {type: string}
