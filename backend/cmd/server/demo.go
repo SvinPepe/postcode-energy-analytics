@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	_ "embed"
+	"fmt"
+	"os"
 
 	"github.com/fastschema/fastschema/db"
 	"github.com/fastschema/fastschema/fs"
@@ -10,6 +12,42 @@ import (
 
 //go:embed demo_works.sql
 var demoWorks string
+
+func seedRegionalDemoManagers(ctx context.Context, tx db.Client) error {
+	for _, manager := range []struct{ region, passwordEnv string }{
+		{"23", "DEMO_MANAGER_23_PASSWORD"},
+		{"24", "DEMO_MANAGER_24_PASSWORD"},
+		{"47", "DEMO_MANAGER_47_PASSWORD"},
+	} {
+		password := os.Getenv(manager.passwordEnv)
+		if password == "" {
+			continue
+		}
+		login := "manager-" + manager.region
+		rows, err := tx.Query(ctx, `SELECT coalesce(a.role,'') AS role, coalesce(a.region_id,'') AS region_id
+			FROM public.users u LEFT JOIN actors a ON a.user_id = u.id WHERE u.username = $1`, login)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			if len(rows) != 1 || rows[0].GetString("role") != "regional_manager" || rows[0].GetString("region_id") != manager.region {
+				return fmt.Errorf("demo login %s is already assigned to another account", login)
+			}
+			continue
+		}
+		user, err := db.Builder[*fs.User](tx).Create(ctx, fs.Map{
+			"username": login, "email": login + "@postcode.example", "provider": "local",
+			"provider_id": login, "active": true, "password": password,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO actors (user_id,role,region_id) VALUES ($1,'regional_manager',$2)", user.ID.String(), manager.region); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // The registry requires named owners for branch_details. These fictional owner
 // records are inactive and have no password or grants; the five existing demo
