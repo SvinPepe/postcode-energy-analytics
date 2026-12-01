@@ -224,7 +224,10 @@ async function request(card) {
 
       <template v-if="card.queue !== 'insufficient_data'">
         <p v-if="card.priority_rub !== null" class="priority-line">
-          Денежный приоритет: <b>{{ money(card.priority_rub) }}</b>
+          Приоритет проверки: <b>{{ money(card.priority_rub) }}</b>
+        </p>
+        <p v-if="card.priority_rub !== null" class="muted">
+          Минимум по доступным основаниям ниже. Это другая оценка, чем превышение сетевого демо-ориентира.
         </p>
         <p v-else class="priority-line">
           Денежный приоритет:
@@ -262,7 +265,7 @@ async function request(card) {
       </div>
 
       <p v-if="card.possible_effect" class="notice">
-        Возможный эффект: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
+        Условная оценка возможного эффекта: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
         {{ formatTextNumbers(card.possible_effect.assumption) }}
       </p>
 
