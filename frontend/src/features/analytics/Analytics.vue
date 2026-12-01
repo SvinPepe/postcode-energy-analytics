@@ -6,7 +6,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { api, compareDecimal, money, number, resourceTitle, shiftPeriod, unitLabel } from '../../api'
+import { api, apiBlob, compareDecimal, money, number, resourceTitle, shiftPeriod, unitLabel } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
 import BranchAnalytics from './BranchAnalytics.vue'
@@ -44,6 +44,14 @@ const result = ref(null),
 const deviations = ref({})
 const resourceReport = ref(null)
 const deviationError = ref(false)
+const reportVariant = ref('xlsx_all'),
+  reportDownloading = ref(false),
+  reportError = ref('')
+const reportOptions = [
+  { id: 'xlsx_all', label: '261-ФЗ · XLSX (все листы)', format: 'xlsx', section: 'all' },
+  { id: 'csv_consumption', label: '261-ФЗ · CSV (потребление)', format: 'csv', section: 'consumption' },
+  { id: 'csv_works', label: '261-ФЗ · CSV (мероприятия)', format: 'csv', section: 'works' },
+]
 const detailBranch = ref(''),
   detailResource = ref('EL'),
   detailView = ref('consumption'),
@@ -392,6 +400,36 @@ function signed(val) {
     ? 'Нет данных'
     : `${Number(val) > 0 ? '+' : ''}${number(val)}`
 }
+
+async function downloadReport261() {
+  if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(period.value)) {
+    reportError.value = 'Выберите корректный месяц для отчёта.'
+    return
+  }
+  const opt = reportOptions.find((item) => item.id === reportVariant.value) || reportOptions[0]
+  reportDownloading.value = true
+  reportError.value = ''
+  try {
+    const query = new URLSearchParams({
+      period: period.value,
+      format: opt.format,
+      section: opt.section,
+    })
+    if (region.value) query.set('region_id', region.value)
+    const blob = await apiBlob('/analytics/report-261fz?' + query)
+    const objectURL = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectURL
+    const suffix = opt.format === 'csv' && opt.section === 'works' ? '-works' : ''
+    link.download = `report-261fz-${period.value}${suffix}.${opt.format}`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(objectURL), 0)
+  } catch (e) {
+    reportError.value = e.message || 'Не удалось выгрузить отчёт 261-ФЗ.'
+  } finally {
+    reportDownloading.value = false
+  }
+}
 </script>
 
 <template>
@@ -401,16 +439,36 @@ function signed(val) {
         <h2>Рейтинг и аналитика объектов</h2>
         <p class="muted">Сортируйте таблицу по заголовку нужного столбца и нажимайте на показатель или «Разбор» для детального анализа.</p>
       </div>
-      <Button
-        type="button"
-        :label="loading ? 'Обновляю…' : 'Обновить'"
-        severity="secondary"
-        outlined
-        size="small"
-        :disabled="loading"
-        @click="load"
-      />
+      <div class="toolbar-actions">
+        <Select
+          v-model="reportVariant"
+          :options="reportOptions"
+          optionLabel="label"
+          optionValue="id"
+          class="report-select"
+          aria-label="Формат отчёта 261-ФЗ"
+        />
+        <Button
+          type="button"
+          :label="reportDownloading ? 'Формирую…' : 'Отчёт 261-ФЗ'"
+          severity="secondary"
+          outlined
+          size="small"
+          :disabled="loading || reportDownloading || !result"
+          @click="downloadReport261"
+        />
+        <Button
+          type="button"
+          :label="loading ? 'Обновляю…' : 'Обновить'"
+          severity="secondary"
+          outlined
+          size="small"
+          :disabled="loading"
+          @click="load"
+        />
+      </div>
     </div>
+    <p v-if="reportError" class="notice notice-error" role="alert">{{ reportError }}</p>
 
     <div class="overview-filters">
       <label class="filter-field">
