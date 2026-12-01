@@ -40,6 +40,7 @@ type Server struct {
 	Insights      analytics.Reader
 	Overview      analytics.OverviewReader
 	Network       analytics.NetworkReader
+	NetworkTiles  *NetworkTiles
 	Assistant     analytics.Assistant
 	Copilot       assistant.Service
 	Conversations *assistant.Memory

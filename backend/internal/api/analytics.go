@@ -18,6 +18,7 @@ import (
 
 func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
 	if s.Network != nil {
+		mux.HandleFunc("GET "+root+"/analytics/network/tiles/{z}/{x}/{y}", s.networkTile)
 		mux.HandleFunc("GET "+root+"/analytics/network", s.protect(registry.Read, func(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
 			q := r.URL.Query()
 			return s.Network.Network(ctx, actor.BranchIDs, analytics.NetworkQuery{

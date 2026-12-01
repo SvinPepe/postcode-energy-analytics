@@ -146,6 +146,7 @@ func run() error {
 		Auth:   tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 		Network:       analytics.NetworkService{DB: pool},
+		NetworkTiles:  api.NewNetworkTiles(os.Getenv("YANDEX_MAPS_TILES_KEY"), os.Getenv("YANDEX_MAPS_TILES_REFERER")),
 		Assistant:     analytics.NewYandexAssistant(pool, os.Getenv("YANDEX_API_KEY"), os.Getenv("YANDEX_FOLDER_ID")),
 		Copilot:       copilot,
 		Conversations: conversations,
@@ -192,8 +193,8 @@ func run() error {
 	}
 }
 
-// PrimeVue injects its theme as <style> elements, and Leaflet loads public basemap tiles over HTTPS.
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data: https://server.arcgisonline.com https://*.arcgisonline.com; style-src 'self' 'unsafe-inline'; " +
+// PrimeVue injects its theme as <style> elements and Leaflet displays tile blobs.
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 func secure(next http.Handler) http.Handler {
