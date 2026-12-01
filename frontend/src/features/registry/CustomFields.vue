@@ -10,12 +10,16 @@ const editing = ref(''),
   draft = ref(null),
   saving = ref(false)
 const expanded = ref(false)
+const showEmpty = ref(false)
 const canEdit = computed(() =>
   ['employee', 'branch_manager', 'admin'].includes(props.role),
 )
 const filled = computed(
   () => fields.value.filter((f) => f.value !== null).length,
 )
+const visibleFields = computed(() => showEmpty.value || !filled.value
+  ? fields.value
+  : fields.value.filter(field => field.value !== null || field.field_id === editing.value))
 watch(
   [() => props.branch, () => props.definitions],
   async ([branch], _, onCleanup) => {
@@ -25,6 +29,7 @@ watch(
     editing.value = ''
     error.value = ''
     status.value = ''
+    showEmpty.value = false
     if (!branch) return
     loading.value = true
     try {
@@ -78,7 +83,9 @@ async function save(field, clear = false) {
       f.field_id === saved.field_id ? saved : f,
     )
     editing.value = ''
-    status.value = 'Параметр «' + saved.label + '» сохранён.'
+    status.value = saved.value === null
+      ? 'Значение «' + saved.label + '» очищено.'
+      : 'Параметр «' + saved.label + '» сохранён.'
   } catch (e) {
     if (props.branch === branch) error.value = e.message
   } finally {
@@ -95,14 +102,18 @@ async function save(field, clear = false) {
   >
     <summary>
       Дополнительные параметры
-      <span v-if="fields.length">({{ filled }} из {{ fields.length }})</span>
+      <span v-if="fields.length">(заполнено {{ filled }} из {{ fields.length }})</span>
     </summary>
     <p v-if="loading" role="status">Загружаю параметры…</p>
     <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
     <p v-if="status" role="status" class="notice">{{ status }}</p>
+    <label v-if="filled && filled < fields.length" class="empty-toggle">
+      <input v-model="showEmpty" type="checkbox" />
+      Показать незаполненные ({{ fields.length - filled }})
+    </label>
     <dl>
       <div
-        v-for="field in fields"
+        v-for="field in visibleFields"
         :key="field.field_id"
         class="custom-field-row"
       >
@@ -189,6 +200,7 @@ async function save(field, clear = false) {
   font-weight: 500;
   padding: 8px 0;
 }
+.empty-toggle { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 13px; margin: 12px 0; cursor: pointer; }
 .custom-field-row {
   padding: 12px 0;
   border-bottom: 1px solid var(--stroke);
