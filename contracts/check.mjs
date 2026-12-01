@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { example, request, response } from './validation.mjs'
+request('assistantChatAsk', await example('assistant-page-context'))
 
 const [aSep, aOct, bSep, bOct] = await example('water-calculations')
 for (const row of [

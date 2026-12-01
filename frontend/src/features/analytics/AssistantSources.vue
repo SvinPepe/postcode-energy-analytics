@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import Button from 'primevue/button'
-import { api, formatTextNumbers, number } from '../../api'
+import { api, formatTextNumbers, money, number, unitLabel } from '../../api'
+import SourceList from './SourceList.vue'
 const props = defineProps([
   'sources',
   'branches',
@@ -91,8 +92,8 @@ const actions = () =>
           <p v-if="s.data.status === 'unavailable'">{{ s.data.reason }}</p>
           <template v-else
             ><p>
-              Расход: {{ number(s.data.quantity) }} {{ s.data.unit }}.
-              Стоимость: {{ number(s.data.cost_rub) }} ₽.
+              Расход: {{ number(s.data.quantity) }} {{ unitLabel(s.data.unit, s.context?.resource_id) }}.
+              Стоимость: {{ s.data.cost_rub == null ? 'нет данных' : money(s.data.cost_rub) }}.
             </p>
             <p
               v-if="
@@ -113,10 +114,10 @@ const actions = () =>
               <summary>Показания и тарифы</summary>
               <div v-for="m in s.data.meters" :key="m.meter_id">
                 <p v-for="r in m.readings" :key="r.reading_date">
-                  {{ r.reading_date }}: {{ number(r.value) }} {{ s.data.unit }}
+                  {{ r.reading_date }}: {{ number(r.value) }} {{ unitLabel(s.data.unit, s.context?.resource_id) }}
                 </p>
                 <p v-for="t in m.tariffs" :key="t.tariff_id">
-                  Тариф: {{ number(t.rate_rub_per_unit) }} ₽/{{ s.data.unit }},
+                  Тариф: {{ number(t.rate_rub_per_unit) }} ₽/{{ unitLabel(s.data.unit, s.context?.resource_id) }},
                   {{ t.valid_from }} — {{ t.valid_until }}. {{ t.source }}
                 </p>
               </div>
@@ -134,9 +135,9 @@ const actions = () =>
                   : ['peers','similar_branches'].includes(signal.basis)
                     ? 'Похожие отделения'
                     : signal.basis
-              }}: ориентир {{ number(signal.expected_quantity) }} {{ a.unit }},
-              превышение {{ number(signal.excess_quantity) }} {{ a.unit }},
-              стоимость превышения {{ number(signal.excess_cost_rub) }} ₽.
+              }}: ориентир {{ number(signal.expected_quantity) }} {{ unitLabel(a.unit, a.resource_id) }},
+              превышение {{ number(signal.excess_quantity) }} {{ unitLabel(a.unit, a.resource_id) }},
+              стоимость превышения {{ money(signal.excess_cost_rub) }}.
             </p>
           </div></template
         >
@@ -166,7 +167,7 @@ const actions = () =>
           </p></template
         >
         <template v-else-if="s.id === 'branches'"
-          ><p v-for="b in s.data" :key="b.branch_id">{{ b.name }}</p></template
+          ><SourceList :items="s.data" v-slot="{ item: b }"><p>{{ b.name }}</p></SourceList></template
         >
         <template v-else-if="s.id === 'network'"
           ><section v-for="(part, n) in networkParts(s)" :key="n">
@@ -174,10 +175,10 @@ const actions = () =>
             <p v-if="!part.data.usage?.length">
               За этот месяц расчётов нет. Это не означает нулевой расход.
             </p>
-            <p v-for="u in part.data.usage" :key="u.branch_id + u.resource_id">
-              <button
+            <SourceList :items="part.data.usage || []" v-slot="{ item: u }"><p class="source-usage-row">
+              <span class="source-branch-wrap"><button
                 type="button"
-                class="quiet-button"
+                class="quiet-button source-branch-btn"
                 @click="
                   emit(
                     'open',
@@ -192,30 +193,28 @@ const actions = () =>
                       : null,
                   )
                 "
-              >
-                {{ branchName(u.branch_id) }}</button
-              >:
+              >{{ branchName(u.branch_id) }}</button>:</span>
               {{
                 u.quantity == null
                   ? 'Нет расчёта'
-                  : number(u.quantity) + ' ' + u.unit
+                  : `${number(u.quantity)}\u00a0${unitLabel(u.unit, u.resource_id || part.title)}`
               }},
               {{
                 u.cost_rub == null
                   ? 'стоимость не рассчитана'
-                  : number(u.cost_rub) + ' ₽'
+                  : money(u.cost_rub)
               }}.
               <span
                 v-if="u.coverage !== 'complete' || u.cost_status !== 'complete'"
                 >Данные неполные.</span
               >
-            </p>
+            </p></SourceList>
             <p v-if="part.data.usage?.length">
               Отклонений: {{ part.data.alerts?.length || 0 }}.
             </p>
-            <p v-for="a in part.data.alerts" :key="a.alert_id">
+            <SourceList :items="part.data.alerts || []" v-slot="{ item: a }"><p>
               {{ branchName(a.branch_id) }}: {{ a.recommendation }}
-            </p>
+            </p></SourceList>
           </section></template
         >
       </details>
@@ -310,6 +309,22 @@ const actions = () =>
 .source-context {
   color: var(--muted);
   font-size: 12px;
+}
+.source-usage-row {
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.source-branch-wrap {
+  display: inline;
+  white-space: normal;
+}
+.source-branch-btn {
+  display: inline;
+  padding: 2px 7px;
+  min-height: 28px;
+  text-align: left;
+  white-space: normal;
+  vertical-align: baseline;
 }
 .work-link {
   display: inline-flex;

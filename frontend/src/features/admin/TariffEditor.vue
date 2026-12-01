@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
-import { api } from '../../api'
+import { api, unitLabel } from '../../api'
 
 const props = defineProps(['regions', 'resources'])
 const items = ref([])
@@ -27,7 +27,10 @@ function toDraft(tariff = {}) {
 }
 
 const draft = ref(toDraft())
-const unit = computed(() => props.resources.find((resource) => resource.resource_id === draft.value.resource_id)?.unit || '')
+const unit = computed(() => {
+  const resource = props.resources.find((item) => item.resource_id === draft.value.resource_id)
+  return unitLabel(resource?.unit_label || resource?.unit, resource?.resource_id)
+})
 
 async function load() {
   loading.value = true
@@ -92,7 +95,7 @@ onMounted(load)
             <select v-model="editing" @change="selectTariff">
               <option value="">Новый тариф</option>
               <option v-for="item in items" :key="item.tariff_id" :value="item.tariff_id">
-                {{ item.tariff_id }} · {{ item.rate_rub_per_unit }} ₽/{{ item.unit }}
+                {{ item.tariff_id }} · {{ item.rate_rub_per_unit }} ₽/{{ unitLabel(item.unit, item.resource_id) }}
               </option>
             </select>
           </label>
@@ -106,7 +109,7 @@ onMounted(load)
           </label>
           <label>Ресурс
             <select v-model="draft.resource_id" required>
-              <option v-for="resource in resources" :key="resource.resource_id" :value="resource.resource_id">{{ resource.name }} · {{ resource.unit }}</option>
+              <option v-for="resource in resources" :key="resource.resource_id" :value="resource.resource_id">{{ resource.name }} · {{ unitLabel(resource.unit_label || resource.unit, resource.resource_id) }}</option>
             </select>
           </label>
           <label>Ставка, ₽/{{ unit }} <input v-model.trim="draft.rate_rub_per_unit" inputmode="decimal" required /></label>

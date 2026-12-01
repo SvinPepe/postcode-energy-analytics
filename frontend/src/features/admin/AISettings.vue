@@ -7,13 +7,15 @@ const state = ref(null),
   notice = ref(''),
   catalogues = ref({})
 const savedIds = ref([])
-const roleIds = [
-  'employee',
-  'branch_manager',
-  'regional_manager',
-  'operations',
-  'admin',
-]
+const roleIds = Object.keys(roles)
+function normalizeSettings(next) {
+  if (!next?.policy) return next
+  const defaults = { ...(next.policy.defaults || {}) }
+  for (const r of roleIds) {
+    if (!defaults[r]) defaults[r] = 'local'
+  }
+  return { ...next, policy: { ...next.policy, defaults } }
+}
 const limits = [
   ['daily_calls', 'Обращений к модели в сутки', 1, 10000],
   ['max_steps', 'Шагов инструментов на вопрос', 2, 32],
@@ -26,7 +28,7 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    state.value = await api('/admin/assistant')
+    state.value = normalizeSettings(await api('/admin/assistant'))
     savedIds.value = state.value.models.map((m) => m.id)
   } catch (e) {
     error.value = e.message
@@ -40,10 +42,12 @@ async function save() {
   error.value = ''
   notice.value = ''
   try {
-    state.value = await api('/admin/assistant', {
-      method: 'PUT',
-      body: state.value,
-    })
+    state.value = normalizeSettings(
+      await api('/admin/assistant', {
+        method: 'PUT',
+        body: state.value,
+      }),
+    )
     savedIds.value = state.value.models.map((m) => m.id)
     notice.value =
       'Настройки сохранены. Новые запросы используют обновлённые модели и правила.'

@@ -6,13 +6,13 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { api, money, number, shiftPeriod } from '../../api'
+import { api, money, number, shiftPeriod, unitLabel } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
 import { indexSeverity } from '../network/networkMetrics'
 import BranchAnalytics from './BranchAnalytics.vue'
 
-const props = defineProps(['branches', 'role', 'catalog', 'scopeId'])
+const props = defineProps(['branches', 'role', 'catalog', 'scopeId', 'initialContext'])
 const emit = defineEmits(['open', 'works', 'context'])
 const storageKey = `energy.analytics.${props.scopeId || props.role}`
 let saved = {}
@@ -24,8 +24,8 @@ try {
 }
 
 const catalogResources = props.catalog?.resources || []
-const period = ref(saved.period || '2026-10')
-const region = ref(saved.region || '')
+const period = ref(props.initialContext?.period || saved.period || '2026-10')
+const region = ref(props.initialContext?.branch_id ? props.branches.find(b => b.branch_id === props.initialContext.branch_id)?.region_id || '' : saved.region || '')
 const mode = ref(
   ['quantity', 'per_m2', 'per_visitor'].includes(saved.mode) ? saved.mode : 'quantity',
 )
@@ -45,12 +45,13 @@ const detailBranch = ref(''),
 
 let requestVersion = 0
 watch(
-  [drawerOpen, detailBranch, detailResource, period],
+  [drawerOpen, detailBranch, detailResource, period, region],
   () =>
     emit('context', {
       branch_id: drawerOpen.value ? detailBranch.value : '',
       resource_id: drawerOpen.value ? detailResource.value : '',
       period: period.value,
+      region_id: region.value,
     }),
   { immediate: true },
 )
@@ -281,7 +282,13 @@ watch([mode, search, sortKey, sortDir], () => {
 watch(pageCount, (next) => {
   if (page.value > next) page.value = next
 })
-onMounted(load)
+onMounted(async () => {
+  await load()
+  const target=props.initialContext
+  if(target?.branch_id && props.branches.some(b=>b.branch_id===target.branch_id)) {
+    openDetail(target.branch_id,target.resource_id)
+  }
+})
 
 function stepMonth(delta) {
   const next = shiftPeriod(period.value, delta)
@@ -310,7 +317,7 @@ function missing(item) {
   return 'Нет данных'
 }
 function unit(resource) {
-  return `${resource.unit_label || resource.unit}${mode.value === 'per_m2' ? '/м²' : mode.value === 'per_visitor' ? '/пос.' : ''}`
+  return `${unitLabel(resource.unit_label || resource.unit, resource.resource_id)}${mode.value === 'per_m2' ? '/м²' : mode.value === 'per_visitor' ? '/пос.' : ''}`
 }
 
 function formatMetric(item) {

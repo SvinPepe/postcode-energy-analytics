@@ -198,7 +198,7 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 		if signal.Basis == "similar_branches" && rate != nil && minExcess != nil {
 			a.Effect = &Effect{
 				Amount:     minExcess.Mul(*rate).StringFixed(2),
-				Assumption: fmt.Sprintf("Проверка подтвердит устранимый расход %s %s ежемесячно при неизменном тарифе.", minExcess.String(), usage.Unit),
+				Assumption: fmt.Sprintf("Оценка применима, только если проверка подтвердит повторяющийся устранимый расход %s %s в месяц при неизменном тарифе. До проверки экономия не подтверждена.", minExcess.String(), usage.Unit),
 			}
 		}
 	}
