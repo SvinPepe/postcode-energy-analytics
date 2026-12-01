@@ -172,9 +172,10 @@ const canPlan = computed(() =>
   ["operations", "admin", "branch_manager", "city_manager"].includes(props.role),
 );
 const isLocalType = (workType) => workType === "cleaning" || workType === "inspection";
-const isLocalWork = (w) =>
-  w?.execution_scope === "branch" ||
-  (Boolean(w?.work_type) && isLocalType(w.work_type) && !w?.alert_id && !w?.contractor_id);
+const isLocalWork = (w) => {
+  if (w?.execution_scope) return w.execution_scope === "branch";
+  return isLocalType(w?.work_type) && !w.alert_id && !w.original_basis?.alert_id && !w.contractor_id;
+};
 const canAssignWork = (w) =>
   props.role === "operations" || (props.role === "branch_manager" && isLocalWork(w));
 const canTransitionWork = (w) => {

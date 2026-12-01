@@ -728,7 +728,7 @@ func (f *routeWorksFake) SetContractor(context.Context, string, string, string) 
 func (f *routeWorksFake) Plan(_ context.Context, branch string, p operations.PlanInput) (operations.Work, error) {
 	wt := p.WorkType
 	scope := "operations"
-	if operations.IsBranchLocalWork(&wt, "", nil) {
+	if (operations.Work{WorkType: &wt}).IsBranchLocal() {
 		scope = "branch"
 	}
 	status := "requested"
@@ -786,6 +786,7 @@ func (f *routeWorksFake) SyncBranchClarifications(context.Context, string, strin
 func TestClarificationsAndLocalWorkRouting(t *testing.T) {
 	cleaningType := "cleaning"
 	maintType := "maintenance"
+	inspectionType := "inspection"
 	works := &routeWorksFake{
 		items: map[string]operations.Work{
 			"00000000-0000-4000-8000-000000000011": {
@@ -796,6 +797,10 @@ func TestClarificationsAndLocalWorkRouting(t *testing.T) {
 			},
 			"00000000-0000-4000-8000-000000000013": {
 				ID: "00000000-0000-4000-8000-000000000013", BranchID: "branch-a", AlertID: "branch-a.water.2026-10", Status: "assigned", ExecutionScope: "operations",
+			},
+			"00000000-0000-4000-8000-000000000014": {
+				ID: "00000000-0000-4000-8000-000000000014", BranchID: "branch-a", WorkType: &inspectionType, Status: "requested", ExecutionScope: "operations",
+				Basis: analytics.Alert{ID: "branch-a.water.2026-10", Queue: "clarify_data"},
 			},
 		},
 	}
@@ -849,6 +854,13 @@ func TestClarificationsAndLocalWorkRouting(t *testing.T) {
 	}
 	if res := doReq(h, "PATCH", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000013", "t-head", []byte(`{"assignee":"Сотрудник А","due_date":"2026-12-06"}`), "application/json"); res.Code != 403 {
 		t.Fatalf("head assign alert work = %d, want 403", res.Code)
+	}
+	escalatedPath := "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000014"
+	if res := doReq(h, "PATCH", escalatedPath, "t-head", []byte(`{"assignee":"Сотрудник А","due_date":"2026-12-06"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head assign escalated inspection = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "POST", escalatedPath+"/transition", "t-head", []byte(`{"from_status":"requested","status":"cancelled","result":"Перенесена"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head cancel escalated inspection = %d, want 403", res.Code)
 	}
 	if res := doReq(h, "POST", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000011/transition", "t-head", []byte(`{"from_status":"assigned","status":"cancelled","result":"Перенесена"}`), "application/json"); res.Code != 200 {
 		t.Fatalf("head cancel local cleaning = %d %s", res.Code, res.Body.String())

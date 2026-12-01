@@ -336,7 +336,7 @@ func (s Server) Routes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			if !operations.IsBranchLocalWork(w.WorkType, w.AlertID, w.ContractorID) {
+			if !w.IsBranchLocal() {
 				return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя по этому виду работ доступно эксплуатации"}
 			}
 		}

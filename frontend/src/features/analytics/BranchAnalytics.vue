@@ -7,6 +7,7 @@ import { useToast } from 'primevue/usetoast'
 import {
   api,
   branchPath,
+  clarificationForCalculation,
   periodQuery,
   prevPeriod,
   shiftPeriod,
@@ -163,9 +164,7 @@ const clarificationTitles = {
 }
 
 function cardClarification(card) {
-  return clarifications.value.find(
-    (c) => c.resource_id === card.resource_id && c.period === card.period,
-  ) || null
+  return clarificationForCalculation(clarifications.value, card)
 }
 
 async function requestClarification(card) {

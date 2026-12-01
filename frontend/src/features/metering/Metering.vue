@@ -14,6 +14,7 @@ import {
   api,
   apiBlob,
   branchPath,
+  clarificationForCalculation,
   isExternalUrl,
   money,
   noMetersMessage,
@@ -135,9 +136,11 @@ const clarificationStatusTitles = {
 }
 const clarifyAlert = computed(() => alerts.value.find((a) => a.queue === 'clarify_data') || null)
 const openClarifications = computed(() => clarifications.value.filter((c) => c.status === 'open'))
-const currentClarification = computed(() =>
-  clarifications.value.find((c) => c.resource_id === resource.value && c.period === period.value) || null,
-)
+const currentClarification = computed(() => clarificationForCalculation(clarifications.value, {
+  resource_id: resource.value,
+  period: period.value,
+  calculation_id: current.value?.calculation_id,
+}))
 const rowStatuses = {
   inserted: 'Добавлена',
   updated: 'Изменена',

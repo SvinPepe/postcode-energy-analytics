@@ -105,7 +105,7 @@ func run() error {
 	usage := metering.Store{DB: pool}
 	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}, Context: analytics.DBContext{DB: pool}}
 	overview := analytics.OverviewService{DB: pool, Directory: reg, Usage: usage, Insights: insights}
-	works := operations.Service{DB: pool, Insights: insights, Usage: usage}
+	works := operations.Service{DB: pool, Insights: insights, Usage: usage, ClarificationActor: reg.Actor}
 	copilot, err := assistant.FromEnv(func(ctx context.Context) (bool, error) { return analytics.ReserveLLMAttempt(ctx, pool) })
 	if err != nil {
 		return err

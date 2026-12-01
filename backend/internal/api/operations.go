@@ -4,9 +4,16 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
+
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
 )
+
+func canAssignPlannedWork(a registry.Actor, p operations.PlanInput) bool {
+	return strings.TrimSpace(p.Assignee) == "" || a.Role == "operations" ||
+		(a.Role == "branch_manager" && operations.IsBranchLocalType(p.WorkType) && p.ContractorID == "")
+}
 
 func (s Server) planningRoutes(mux *http.ServeMux) {
 	planner, ok := s.Works.(operations.Planner)
@@ -34,8 +41,7 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if err := decode(r, &p); err != nil {
 			return nil, err
 		}
-		canAssignLocal := a.Role == "branch_manager" && operations.IsBranchLocalType(p.WorkType) && p.ContractorID == ""
-		if a.Role != "operations" && p.Assignee != "" && !canAssignLocal {
+		if !canAssignPlannedWork(a, p) {
 			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя по этому виду работ доступно эксплуатации"}
 		}
 		work, err := planner.Plan(ctx, r.PathValue("branch"), p)
@@ -55,7 +61,7 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			local := operations.IsBranchLocalWork(w.WorkType, w.AlertID, w.ContractorID)
+			local := w.IsBranchLocal()
 			if !local && w.AlertID == "" {
 				return nil, HTTPError{http.StatusForbidden, "Выполнение инженерных и подрядных работ контролирует служба эксплуатации"}
 			}

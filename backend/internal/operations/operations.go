@@ -14,6 +14,7 @@ import (
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/migrate"
+	"postcode.energy/backend/internal/registry"
 )
 
 //go:embed schema.sql
@@ -48,13 +49,12 @@ func IsBranchLocalType(workType string) bool {
 	return workType == "cleaning" || workType == "inspection"
 }
 
-// IsBranchLocalWork reports whether an existing work order belongs to local
-// branch execution rather than the operations group.
-func IsBranchLocalWork(workType *string, alertID string, contractorID *string) bool {
-	if alertID != "" || (contractorID != nil && *contractorID != "") || workType == nil {
-		return false
-	}
-	return IsBranchLocalType(*workType)
+// IsBranchLocal reports whether work can be handled by branch staff. The
+// saved alert basis also identifies escalations with a NULL work alert_id.
+func (w Work) IsBranchLocal() bool {
+	return w.AlertID == "" && w.Basis.ID == "" &&
+		(w.ContractorID == nil || *w.ContractorID == "") &&
+		w.WorkType != nil && IsBranchLocalType(*w.WorkType)
 }
 
 func (w Work) MarshalJSON() ([]byte, error) {
@@ -78,9 +78,10 @@ type Manager interface {
 }
 
 type Service struct {
-	DB       *sql.DB
-	Insights analytics.Reader
-	Usage    metering.Reader
+	DB                 *sql.DB
+	Insights           analytics.Reader
+	Usage              metering.Reader
+	ClarificationActor func(context.Context, string) (registry.Actor, error)
 }
 
 const columns = "work_id,branch_id,COALESCE(alert_id,''),original_basis,status,assignee,due_date::text,title,work_type,contractor_id,result,external_id,completed_on::text"
@@ -95,7 +96,7 @@ func scan(row interface{ Scan(...any) error }) (Work, error) {
 	err = json.Unmarshal(raw, &w.Basis)
 	w.Current = w.Basis.Key
 	w.ExecutionScope = "operations"
-	if IsBranchLocalWork(w.WorkType, w.AlertID, w.ContractorID) {
+	if w.IsBranchLocal() {
 		w.ExecutionScope = "branch"
 	}
 	return w, err
