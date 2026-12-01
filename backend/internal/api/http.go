@@ -34,6 +34,7 @@ type Server struct {
 	Auth          Authenticator
 	Registry      registry.Repository
 	Admin         registry.AdminRepository
+	Fields        registry.FieldRepository
 	Usage         metering.Service
 	Tariffs       metering.TariffAdmin
 	Insights      analytics.Reader
@@ -213,6 +214,7 @@ func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.
 }
 
 func (s Server) Routes(mux *http.ServeMux) {
+	s.fieldRoutes(mux)
 	s.planningRoutes(mux)
 	s.assistantRoutes(mux)
 	const root = "/api/v1"
