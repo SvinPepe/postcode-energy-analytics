@@ -113,11 +113,11 @@ async function save() {
 
 <template>
   <div class="panel admin-panel">
-    <h2>Карточка отделения</h2>
+    <h2>Карточка объекта</h2>
     <div class="admin-grid">
-      <label>Отделение
+      <label>Объект
         <select v-model="editing" :disabled="loading || saving" @change="loadBranch">
-          <option value="">Новое отделение</option>
+          <option value="">Новый объект</option>
           <option v-for="branch in branches" :key="branch.branch_id" :value="branch.branch_id">
             {{ branch.name }} · {{ branch.branch_id }}
           </option>
@@ -128,7 +128,7 @@ async function save() {
     <form v-else-if="draft" @submit.prevent="save">
       <fieldset :disabled="saving">
         <div class="admin-grid">
-          <label>Код ОПС <input v-model.trim="draft.branch_id" :readonly="!!editing" maxlength="128" required /></label>
+          <label>Код объекта <input v-model.trim="draft.branch_id" :readonly="!!editing" maxlength="128" required /></label>
           <label>Название <input v-model.trim="draft.name" required /></label>
           <label>Регион
             <select v-model="draft.region_id" required>

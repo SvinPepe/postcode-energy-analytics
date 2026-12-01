@@ -280,8 +280,8 @@ async function removePhoto(id) {
           </div>
         </button>
       </div>
-      <p v-else-if="branches.length" class="muted" role="status">По этим фильтрам отделений нет.</p>
-      <p v-else class="muted">Нет доступных отделений.</p>
+      <p v-else-if="branches.length" class="muted" role="status">По этим фильтрам объектов нет.</p>
+      <p v-else class="muted">Нет доступных объектов.</p>
     </section>
 
     <section v-if="currentBranch" class="panel registry-card-panel" aria-labelledby="branch-heading">
@@ -292,7 +292,7 @@ async function removePhoto(id) {
         @click="mobileShowCard = false"
       >
         <AppIcon name="arrowLeft" :size="15" />
-        К списку отделений
+        К списку объектов
       </button>
 
       <div class="card-header">
@@ -306,7 +306,7 @@ async function removePhoto(id) {
           <Button
             v-if="showWorkLink"
             type="button"
-            label="Заявки отделения"
+            label="Заявки объекта"
             severity="secondary"
             outlined
             size="small"
@@ -377,7 +377,7 @@ async function removePhoto(id) {
       </template>
       <p v-else class="muted" role="status">Загружается карточка…</p>
 
-      <section class="branch-photos" aria-label="Фотографии отделения">
+      <section class="branch-photos" aria-label="Фотографии объекта">
         <div class="toolbar">
           <h3>Фотографии <span v-if="photos.length" class="count-pill">{{ photos.length }}</span></h3>
           <label v-if="canEditPhotos()" class="upload-inline">
@@ -409,7 +409,7 @@ async function removePhoto(id) {
             </figcaption>
           </figure>
         </div>
-        <p v-else-if="!error" class="muted">Фотографии отделения пока не загружены.</p>
+        <p v-else-if="!error" class="muted">Фотографии объекта пока не загружены.</p>
       </section>
     </section>
   </div>
@@ -417,7 +417,7 @@ async function removePhoto(id) {
   <Dialog
     :visible="!!lightboxPhoto"
     modal
-    :header="lightboxPhoto?.filename || 'Фотография отделения'"
+    :header="lightboxPhoto?.filename || 'Фотография объекта'"
     :style="{ width: 'min(760px, 94vw)' }"
     @update:visible="lightboxPhoto = null"
   >

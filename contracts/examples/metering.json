@@ -17,7 +17,7 @@
     "rows": [
       { "line": 2, "meter_id": "water-b-01", "reading_date": "2026-10-15", "status": "inserted" },
       { "line": 3, "meter_id": "water-b-01", "reading_date": "2026-10-15", "status": "unchanged", "code": "duplicate_of_first_row", "message": "Совпадает с первой принятой строкой файла" },
-      { "line": 4, "meter_id": "unknown", "reading_date": "2026-10-15", "status": "rejected", "code": "unknown_meter", "message": "Прибор не найден в отделении" }
+      { "line": 4, "meter_id": "unknown", "reading_date": "2026-10-15", "status": "rejected", "code": "unknown_meter", "message": "Прибор не найден на объекте" }
     ]
   }
 }

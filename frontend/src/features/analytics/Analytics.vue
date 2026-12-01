@@ -398,7 +398,7 @@ function signed(val) {
   <section class="panel overview-controls" aria-label="Настройки аналитики">
     <div class="toolbar">
       <div>
-        <h2>Рейтинг и аналитика отделений</h2>
+        <h2>Рейтинг и аналитика объектов</h2>
         <p class="muted">Сортируйте таблицу по заголовку нужного столбца и нажимайте на показатель или «Разбор» для детального анализа.</p>
       </div>
       <Button
@@ -439,12 +439,12 @@ function signed(val) {
         />
       </div>
       <label class="branch-search filter-field">
-        Найти отделение
+        Найти объект
         <InputText
           type="search"
           v-model="search"
           placeholder="Название, адрес, код или регион"
-          aria-label="Найти отделение"
+          aria-label="Найти объект"
         />
       </label>
     </div>
@@ -478,7 +478,7 @@ function signed(val) {
   <template v-if="result">
     <div class="kpi-grid" :aria-busy="loading">
       <div class="kpi-card">
-        <small>Отделений в выборке</small>
+        <small>Объектов в выборке</small>
         <strong>{{ rows.length }} <span v-if="rows.length !== result.rows.length" class="kpi-sub">из {{ result.rows.length }}</span></strong>
       </div>
       <div class="kpi-card" :class="{ 'kpi-danger': anomalies.length > 0 }">
@@ -498,6 +498,7 @@ function signed(val) {
     </div>
 
     <section v-if="rows.length" class="panel top5-panel" aria-label="Отклонения от ожидаемого расхода">
+
       <div class="top5-head">
         <div>
           <h3>Отклонения от ожидаемого расхода</h3>
@@ -534,23 +535,25 @@ function signed(val) {
     <section class="panel ranking-panel" :aria-busy="loading">
       <div class="ranking-intro">
         <div>
-          <p><b>Рейтинг отделений</b></p>
+          <p><b>Рейтинг объектов</b></p>
           <small id="ranking-comparison">
             Процент сравнивает общий расход объекта с ожидаемым. Сумма показывает оценку перерасхода в рублях.
             Нажмите на процент или сумму, чтобы увидеть расчёт.
+
           </small>
         </div>
         <p v-if="!resourceReport" class="muted" role="status">Не удалось загрузить отклонения по всем ресурсам. Нажмите «Обновить», чтобы повторить.</p>
       </div>
 
       <div class="table-wrap">
-        <table class="resource-table" aria-label="Рейтинг отделений" aria-describedby="ranking-comparison">
+        <table class="resource-table" aria-label="Рейтинг объектов" aria-describedby="ranking-comparison">
+
           <thead>
             <tr>
               <th scope="col" class="rank-col">#</th>
               <th scope="col" class="branch-column" :aria-sort="ariaSortFor('name')">
                 <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'name' }" @click="toggleSort('name')">
-                  <span>Отделение</span>
+                  <span>Объект</span>
                   <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('name') }}</span>
                 </button>
               </th>
@@ -634,7 +637,7 @@ function signed(val) {
                   type="button"
                   class="quantity-button"
                   :disabled="loading"
-                  :title="metric(row, resource)?.assessment_status === 'clarify_data' ? 'Требуется сверка показаний в ОПС' : undefined"
+                  :title="metric(row, resource)?.assessment_status === 'clarify_data' ? 'Требуется сверка показаний на объекте' : undefined"
                   :aria-label="`${row.name}: открыть расчёт — ${resource.name}`"
                   @click="openDetail(row.branch_id, resource.resource_id)"
                 >
@@ -694,11 +697,11 @@ function signed(val) {
             </tr>
             <tr v-if="!pagedRows.length">
               <td :colspan="resources.length + 5" class="empty-state">
-                <b>{{ search ? 'Отделения не найдены' : 'Нет доступных отделений' }}</b>
+                <b>{{ search ? 'Объекты не найдены' : 'Нет доступных объектов' }}</b>
                 <p>
                   {{
                     search
-                      ? 'Попробуйте другое название, адрес или код ОПС.'
+                      ? 'Попробуйте другое название, адрес или код объекта.'
                       : 'Выберите другой регион или проверьте права доступа.'
                   }}
                 </p>
@@ -804,7 +807,7 @@ function signed(val) {
       v-model:visible="drawerOpen"
       position="right"
       class="app-drawer"
-      :header="detailRow ? `${detailRow.name}` : 'Разбор отделения'"
+      :header="detailRow ? `${detailRow.name}` : 'Разбор объекта'"
     >
       <div v-if="detailBranch" class="drawer-body">
         <template v-if="detailView === 'rating'">
@@ -862,7 +865,7 @@ function signed(val) {
     </Drawer>
   </template>
   <div v-else-if="loading" class="panel" role="status">
-    Загружаю сводку отделений…
+    Загружаю сводку объектов…
   </div>
 </template>
 

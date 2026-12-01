@@ -107,20 +107,20 @@ function preparePlan(draft) {
 const subtitle = computed(() => {
   if (section.value === networkSection) return ''
   if (section.value === adminSection) return 'Справочники, доступ и настройки'
-  if (!branches.value.length) return 'Нет доступных отделений'
-  if (section.value === analyticsSection) return 'Сравнение доступных отделений и ресурсов'
-  if (section.value === worksSection && !branchWorksView.value) return 'Работы и сроки по доступным отделениям'
+  if (!branches.value.length) return 'Нет доступных объектов'
+  if (section.value === analyticsSection) return 'Сравнение доступных объектов и ресурсов'
+  if (section.value === worksSection && !branchWorksView.value) return 'Работы и сроки по доступным объектам'
   if (section.value !== 'Реестр') {
     const active = activeBranch.value
-    if (!active) return 'Отделение не выбрано'
+    if (!active) return 'Объект не выбран'
     const region = active.region_name || `Регион ${active.region_id}`
     return `${region} · ${active.name}`
   }
   if (branches.value.length === 1) return ''
   const regions = [...new Set(branches.value.map((b) => b.region_id))]
   return regions.length === 1
-    ? `Доступные отделения · ${branches.value[0].region_name || `Регион ${regions[0]}`}`
-    : `Доступные отделения · регионов: ${regions.length}`
+    ? `Доступные объекты — ${branches.value[0].region_name || `Регион ${regions[0]}`}`
+    : `Доступные объекты — регионов: ${regions.length}`
 })
 
 async function load() {
@@ -432,17 +432,17 @@ onUnmounted(() => {
             @click="openRegistryCard(selected)"
           >
             <AppIcon name="arrowLeft" :size="15" />
-            К карточке отделения
+            К карточке объекта
           </button>
           <small v-if="subtitle" class="heading-context">{{ subtitle }}</small>
-          <h1>{{ branchWorksView ? 'Заявки отделения' : section }}</h1>
+          <h1>{{ branchWorksView ? 'Заявки объекта' : section }}</h1>
         </div>
         <div
           v-if="!branchWorksView && !['Реестр', analyticsSection, adminSection, worksSection, networkSection].includes(section)"
           class="heading-controls"
         >
           <label v-if="branches.length > 1" class="branch-selector">
-            Отделение
+            Объект
             <Select
               v-model="selected"
               :options="branchOptions"
@@ -450,14 +450,14 @@ onUnmounted(() => {
               optionValue="branch_id"
               filter
               filterPlaceholder="Поиск по названию или коду"
-              emptyFilterMessage="Отделения не найдены"
-              placeholder="Выберите отделение"
+              emptyFilterMessage="Объекты не найдены"
+              placeholder="Выберите объект"
             />
           </label>
           <div v-if="selected" class="heading-jumps">
             <button type="button" class="quiet-button" @click="openRegistryCard(selected)">
               <AppIcon name="building" :size="15" />
-              Карточка ОПС
+              Карточка объекта
             </button>
             <button
               v-if="worksInMenu"
@@ -466,7 +466,7 @@ onUnmounted(() => {
               @click="openSection(worksSection, selected)"
             >
               <AppIcon name="clipboard" :size="15" />
-              Заявки ОПС
+              Заявки объекта
             </button>
             <button
               v-if="availableSections.includes(analyticsSection)"
@@ -518,8 +518,8 @@ onUnmounted(() => {
         @open-branch="openRegistryCard"
       />
       <div v-else-if="section !== networkSection && section !== 'Реестр' && !selected" class="panel empty-panel">
-        <h2>Нет доступных отделений</h2>
-        <p>Обратитесь к администратору для назначения доступа к отделениям.</p>
+        <h2>Нет доступных объектов</h2>
+        <p>Обратитесь к администратору для назначения доступа к объектам.</p>
       </div>
       <Analytics
         v-else-if="section === analyticsSection"

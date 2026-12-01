@@ -83,7 +83,7 @@ func checkNeighbor(ctx context.Context, tx *sql.Tx, query, meter, date, value st
 }
 
 var (
-	errUnknownMeter = fmt.Errorf("%w: прибор не найден в отделении", ErrInvalid)
+	errUnknownMeter = fmt.Errorf("%w: прибор не найден на объекте", ErrInvalid)
 	errWrongUnit    = fmt.Errorf("%w: неверная единица измерения", ErrInvalid)
 )
 

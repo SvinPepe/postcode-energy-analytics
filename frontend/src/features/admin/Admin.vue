@@ -13,7 +13,7 @@ import './admin.css'
 const props = defineProps(['branches', 'catalog', 'refreshDirectory'])
 const emit = defineEmits(['openBranch'])
 const panels = [
-  ['branches', 'Отделения'],
+  ['branches', 'Объекты'],
   ['access', 'Доступ'],
   ['catalog', 'Справочники'],
   ['fields', 'Параметры'],
@@ -65,7 +65,7 @@ watch(panel, (value) => {
 </script>
 
 <template>
-  <section class="admin-workspace" aria-label="Управление ОПС">
+  <section class="admin-workspace" aria-label="Управление объектами">
     <nav class="admin-tabs" aria-label="Разделы администрирования">
       <button
         v-for="[id, label] in panels"
