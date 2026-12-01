@@ -10,15 +10,15 @@ import { api, apiBlob, branchPath, number } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 import CustomFields from './CustomFields.vue'
 
-const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink', 'catalog'])
-const emit = defineEmits(['open', 'openWorks', 'selectBranch', 'context'])
+const props = defineProps(['branches', 'role', 'initialBranch', 'mobileDirect', 'canAdminister', 'showWorkLink', 'showAnalyticsLink', 'catalog'])
+const emit = defineEmits(['open', 'openWorks', 'selectBranch', 'context', 'analytics'])
 const toast = useToast()
 
 const region = ref('__all__'),
   type = ref('__all__'),
   search = ref(''),
   branchID = ref(props.initialBranch || ''),
-  mobileShowCard = ref(Boolean(props.initialBranch)),
+  mobileShowCard = ref(Boolean(props.mobileDirect)),
   card = ref(null),
   cardHeading = ref(null),
   cardError = ref(''),
@@ -302,6 +302,7 @@ async function removePhoto(id) {
         </div>
         <div class="branch-actions">
           <Button type="button" label="Открыть учёт" size="small" @click="$emit('open', branchID)" />
+          <Button v-if="showAnalyticsLink" type="button" label="Разобрать расход" size="small" severity="secondary" outlined @click="emit('analytics', branchID)" />
           <Button
             v-if="showWorkLink"
             type="button"
@@ -721,7 +722,7 @@ dd {
     display: inline-flex;
   }
   .branch-list {
-    max-height: none;
+    max-height: min(60vh, 30rem);
   }
 }
 @media (max-width: 640px) {

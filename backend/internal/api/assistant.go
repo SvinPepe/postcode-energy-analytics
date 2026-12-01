@@ -56,15 +56,10 @@ func (s Server) assistantRoutes(mux *http.ServeMux) {
 }
 func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
 	var p struct {
-		Question       string `json:"question"`
-		Model          string `json:"model"`
-		ConversationID string `json:"conversation_id"`
-		Context        struct {
-			Section    string `json:"section"`
-			BranchID   string `json:"branch_id"`
-			ResourceID string `json:"resource_id"`
-			Period     string `json:"period"`
-		} `json:"context"`
+		Question       string               `json:"question"`
+		Model          string               `json:"model"`
+		ConversationID string               `json:"conversation_id"`
+		Context        assistantPageContext `json:"context"`
 	}
 	if err := decode(r, &p); err != nil {
 		return nil, err
@@ -101,6 +96,17 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	}
 	if _, err := time.Parse("2006-01", k.Period); err != nil || k.ResourceID == "" || len(k.ResourceID) > 80 {
 		return nil, metering.ErrInvalid
+	}
+	pageIDs := actor.BranchIDs
+	if namedChat {
+		var err error
+		pageIDs, err = s.assistantPageBranches(ctx, actor, p.Context, k.Period, k.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		if len(pageIDs) > 0 {
+			k.BranchID = pageIDs[0]
+		}
 	}
 	service := s.Copilot
 	policy := assistant.DefaultPolicy()
@@ -248,8 +254,12 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			BranchID   string `json:"branch_id"`
 			ResourceID string `json:"resource_id"`
 			Period     string `json:"period"`
+			Search     string `json:"search"`
 		}
 		if strictArguments(arguments, &args) != nil {
+			return assistant.Source{}, metering.ErrInvalid
+		}
+		if len([]rune(args.Search)) > 120 || (args.Search != "" && name != "branches") {
 			return assistant.Source{}, metering.ErrInvalid
 		}
 		selectedKey := k
@@ -270,10 +280,20 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		}
 		switch name {
 		case "branches":
-			list, err := s.Registry.Branches(toolCtx, actor.BranchIDs, registry.BranchFilter{})
+			ids := actor.BranchIDs
+			if namedChat && p.Context.filtered() && args.Search == "" {
+				ids = pageIDs
+			}
+			list, err := s.Registry.Branches(toolCtx, ids, registry.BranchFilter{})
+			if args.Search != "" {
+				list = searchAssistantBranches(list, args.Search)
+			}
 			return assistant.Source{ID: name, Title: "Доступные отделения", Data: list}, err
 		case "network":
 			ids := actor.BranchIDs
+			if namedChat {
+				ids = pageIDs
+			}
 			if args.BranchID != "" {
 				ids = []string{args.BranchID}
 			} else if namedChat && p.Context.BranchID != "" {
@@ -316,6 +336,9 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, ids), networkActor, selectedKey)
 			return assistant.Source{ID: name, Title: "Проверка доступных отделений", Data: map[string]any{"usage": usage, "alerts": cards}}, err
 		case "calculation", "alerts", "works":
+			if namedChat && p.Context.filtered() && len(pageIDs) == 0 && args.BranchID == "" {
+				return assistant.Source{ID: "branches", Title: "В выбранной области нет доступных объектов", Data: []registry.Branch{}}, nil
+			}
 			return read(toolCtx, name, selectedKey)
 		default:
 			return assistant.Source{}, metering.ErrInvalid
@@ -328,6 +351,13 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	page := map[string]any{"branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period}
 	if namedChat {
 		page = map[string]any{"section": p.Context.Section, "branch_id": p.Context.BranchID, "resource_id": p.Context.ResourceID, "period": k.Period, "empty_branch_means": "все доступные отделения", "empty_resource_means": "все ресурсы"}
+		page["region_id"] = p.Context.RegionID
+		page["city_id"] = p.Context.CityID
+		page["kind"] = p.Context.Kind
+		page["object_count"] = len(pageIDs)
+		if p.Context.filtered() {
+			page["empty_branch_means"] = "объекты выбранной территории и типа в пределах прав пользователя"
+		}
 		if p.Context.BranchID == "" || p.Context.ResourceID == "" {
 			service.FallbackTools = []string{"network"}
 			broker = func(c context.Context, name string) (assistant.Source, error) {

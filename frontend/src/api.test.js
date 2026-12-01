@@ -8,6 +8,7 @@ import {
   shiftPeriod,
   isExternalUrl,
   resourceTitle,
+  unitLabel,
   periodQuery,
   noMetersMessage,
   setCatalog,
@@ -49,6 +50,12 @@ test('number and formatTextNumbers cap display precision to 2 decimals by defaul
   assert.equal(
     formatTextNumbers('Проверка подтвердит устранимый расход 1.6663454545454545 м³ ежемесячно.'),
     'Проверка подтвердит устранимый расход 1,67 м³ ежемесячно.',
+  )
+  assert.equal(unitLabel('kWh'), 'кВт·ч')
+  assert.equal(unitLabel('', 'EL'), 'кВт·ч')
+  assert.equal(
+    formatTextNumbers('Расход 20811.17 kWh и 12.505 Gcal в месяц.'),
+    'Расход 20811.17 кВт·ч и 12,51 Гкал в месяц.',
   )
 })
 

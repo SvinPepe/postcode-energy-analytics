@@ -4,6 +4,7 @@ response('branchCustomFields', await example('custom-fields'))
 request('saveCustomFieldValue', {value:'9007199254740993.01'})
 request('saveCustomFieldValue', {value:false})
 request('saveCustomFieldValue', {value:null})
+request('assistantChatAsk', await example('assistant-page-context'))
 
 const [aSep, aOct, bSep, bOct] = await example('water-calculations')
 for (const row of [
