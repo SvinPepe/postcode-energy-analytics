@@ -773,7 +773,9 @@ onUnmounted(() =>
                   <strong>{{ w.title || 'Проверка расхода' }}</strong>
                   <Tag :value="names[w.status] || w.status" :severity="statusSeverities[w.status] || 'info'" />
                 </span>
-                <span v-if="workTypeName(w.work_type)" class="ops-sub">{{ workTypeName(w.work_type) }}</span>
+                <span v-if="workTypeName(w.work_type) || isLocalWork(w)" class="ops-sub">
+                  {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> — </template><template v-if="isLocalWork(w)">силами ОПС</template>
+                </span>
                 <span>{{ branchName(w.branch_id) }}</span>
                 <span v-if="branchAddress(w.branch_id)" class="ops-sub">{{ branchAddress(w.branch_id) }}</span>
                 <span class="ops-mobile-meta">
@@ -1178,7 +1180,7 @@ onUnmounted(() =>
             />
           </label>
           <p v-if="!forms[selected.work_id].result.trim()" id="work-result-hint" class="muted result-hint" role="status">
-            {{ role === 'operations' ? 'Для завершения укажите результат работы, для отмены — причину.' : 'Для завершения укажите результат работы.' }}
+            {{ canCancelWork(selected) ? 'Для завершения укажите результат работы, для отмены — причину.' : 'Для завершения укажите результат работы.' }}
           </p>
           <div class="transition-actions">
             <Button
