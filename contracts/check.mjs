@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import { example, request, response } from './validation.mjs'
+response('branchCustomFields', await example('custom-fields'))
+request('saveCustomFieldValue', {value:'9007199254740993.01'})
+request('saveCustomFieldValue', {value:false})
+request('saveCustomFieldValue', {value:null})
 request('assistantChatAsk', await example('assistant-page-context'))
 
 const [aSep, aOct, bSep, bOct] = await example('water-calculations')

@@ -142,7 +142,8 @@ func run() error {
 		}
 	}()
 	server := api.Server{
-		Auth: tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
+		Fields: reg,
+		Auth:   tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 		Network:       analytics.NetworkService{DB: pool},
 		Assistant:     analytics.NewYandexAssistant(pool, os.Getenv("YANDEX_API_KEY"), os.Getenv("YANDEX_FOLDER_ID")),
