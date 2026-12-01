@@ -23,6 +23,23 @@ type Comparison struct {
 	PeerReason       string
 }
 
+type BranchContextNote struct {
+	Kind   string `json:"kind"`
+	Period string `json:"period,omitempty"`
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	Date   string `json:"date,omitempty"`
+}
+
+type BranchContext struct {
+	ZeroConfirmed bool
+	Notes         []BranchContextNote
+}
+
+type ContextReader interface {
+	BranchContext(context.Context, metering.Calculation) (BranchContext, error)
+}
+
 type ComparisonReader interface {
 	Compare(context.Context, metering.Calculation) (Comparison, error)
 }
@@ -38,16 +55,18 @@ type Effect struct {
 }
 type Alert struct {
 	metering.Key
-	ID             string   `json:"alert_id"`
-	CalculationID  string   `json:"calculation_id"`
-	Quantity       *string  `json:"actual_quantity"`
-	Unit           string   `json:"unit"`
-	Signals        []Signal `json:"signals"`
-	Queue          string   `json:"queue"`
-	Priority       *string  `json:"priority_rub"`
-	MoneyStatus    string   `json:"money_status"`
-	Recommendation string   `json:"recommendation"`
-	Effect         *Effect  `json:"possible_effect"`
+	ID             string              `json:"alert_id"`
+	CalculationID  string              `json:"calculation_id"`
+	Quantity       *string             `json:"actual_quantity"`
+	Unit           string              `json:"unit"`
+	Signals        []Signal            `json:"signals"`
+	Queue          string              `json:"queue"`
+	ReasonCode     string              `json:"reason_code,omitempty"`
+	Priority       *string             `json:"priority_rub"`
+	MoneyStatus    string              `json:"money_status"`
+	Recommendation string              `json:"recommendation"`
+	Effect         *Effect             `json:"possible_effect"`
+	ContextNotes   []BranchContextNote `json:"context_notes,omitempty"`
 }
 type Reader interface {
 	Alerts(context.Context, metering.Key) ([]Alert, error)
@@ -55,6 +74,7 @@ type Reader interface {
 type Service struct {
 	Usage       metering.Reader
 	Comparisons ComparisonReader
+	Context     ContextReader
 }
 
 func median(values []string) (decimal.Decimal, error) {
@@ -97,14 +117,45 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	}
 	if usage.Quantity == nil || usage.Coverage != "complete" {
 		a.Queue = "clarify_data"
+		a.ReasonCode = usage.Coverage
+		if a.ReasonCode == "" || a.ReasonCode == "complete" {
+			a.ReasonCode = "missing_reading"
+		}
 		a.Recommendation = "Сверить накопительные показания за период."
+		if usage.Coverage == "negative_delta" {
+			a.Recommendation = "Зафиксирована отрицательная разница показаний: проверьте замену/сброс счётчика или опечатку."
+		}
 		return []Alert{a}, nil
+	}
+	var branchCtx BranchContext
+	if s.Context != nil {
+		var ctxErr error
+		branchCtx, ctxErr = s.Context.BranchContext(ctx, usage)
+		if ctxErr != nil {
+			return nil, ctxErr
+		}
+		if len(branchCtx.Notes) > 0 {
+			a.ContextNotes = branchCtx.Notes
+		}
 	}
 	bench, err := s.Comparisons.Compare(ctx, usage)
 	if err != nil {
 		return nil, err
 	}
 	limitations := strings.TrimSpace(strings.Join([]string{bench.HistoryReason, bench.PeerReason}, " "))
+	actual, err := decimal.NewFromString(*usage.Quantity)
+	if err != nil {
+		return nil, err
+	}
+	if actual.IsZero() && !branchCtx.ZeroConfirmed && isSuspiciousZero(k, bench) {
+		a.Queue = "clarify_data"
+		a.ReasonCode = "suspicious_zero"
+		a.Recommendation = "Зафиксирован нулевой расход при ненулевой истории или ожидаемом потреблении. Сверьте показание счётчика на объекте либо подтвердите простой отделения."
+		if limitations != "" {
+			a.Recommendation += " " + limitations
+		}
+		return []Alert{a}, nil
+	}
 	historyReady := len(bench.History) >= bench.MinHistory && bench.MinHistory > 0
 	peersReady := bench.PreviousQuantity != nil && len(bench.PreviousPeers) >= minPeers && len(bench.CurrentPeers) >= minPeers
 	if !historyReady && !peersReady {
@@ -114,10 +165,6 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 			a.Recommendation += " " + limitations
 		}
 		return []Alert{a}, nil
-	}
-	actual, err := decimal.NewFromString(*usage.Quantity)
-	if err != nil {
-		return nil, err
 	}
 	rate, err := commonRate(usage)
 	if err != nil {
@@ -218,6 +265,45 @@ func recommendation(resource string) string {
 	default:
 		return "Сверить показания и проверить режим потребления ресурса."
 	}
+}
+
+func isOffSeasonHeating(k metering.Key) bool {
+	if k.ResourceID != "HEAT" && k.ResourceID != "GAS" {
+		return false
+	}
+	if len(k.Period) != 7 {
+		return false
+	}
+	switch k.Period[5:] {
+	case "05", "06", "07", "08", "09":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasPositiveMedian(values []string) bool {
+	if len(values) == 0 {
+		return false
+	}
+	med, err := median(values)
+	return err == nil && med.IsPositive()
+}
+
+func isSuspiciousZero(k metering.Key, bench Comparison) bool {
+	if hasPositiveMedian(bench.History) || hasPositiveMedian(bench.CurrentPeers) {
+		return true
+	}
+	if isOffSeasonHeating(k) {
+		return false
+	}
+	if bench.PreviousQuantity != nil {
+		prev, err := decimal.NewFromString(*bench.PreviousQuantity)
+		if err == nil && prev.IsPositive() {
+			return true
+		}
+	}
+	return false
 }
 
 func commonRate(usage metering.Calculation) (*decimal.Decimal, error) {

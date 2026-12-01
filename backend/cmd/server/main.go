@@ -103,9 +103,9 @@ func run() error {
 
 	reg := registry.Store{DB: pool, PhotoDir: filepath.Join(stateDir, "data", "public", "branches"), RefreshBranch: metering.RefreshBranch}
 	usage := metering.Store{DB: pool}
-	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}}
+	insights := analytics.Service{Usage: usage, Comparisons: analytics.Database{DB: pool, Usage: usage}, Context: analytics.DBContext{DB: pool}}
 	overview := analytics.OverviewService{DB: pool, Directory: reg, Usage: usage, Insights: insights}
-	works := operations.Service{DB: pool, Insights: insights}
+	works := operations.Service{DB: pool, Insights: insights, Usage: usage}
 	copilot, err := assistant.FromEnv(func(ctx context.Context) (bool, error) { return analytics.ReserveLLMAttempt(ctx, pool) })
 	if err != nil {
 		return err
@@ -267,6 +267,7 @@ func (d demo) Reset(ctx context.Context) error {
 	defer tx.Rollback()
 	for _, q := range []string{
 		migrate.WriteLock,
+		"DELETE FROM branch_clarifications WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3')",
 		"DELETE FROM work_orders WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3')",
 		"DELETE FROM readings WHERE meter_id IN (SELECT meter_id FROM meters WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3'))",
 		"DELETE FROM monthly_attendance WHERE branch_id IN ('branch-a','branch-b','branch-peer-1','branch-peer-2','branch-peer-3') AND period IN ('2026-09','2026-10') AND source='synthetic_demo'",

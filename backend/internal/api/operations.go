@@ -34,8 +34,9 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if err := decode(r, &p); err != nil {
 			return nil, err
 		}
-		if a.Role != "operations" && p.Assignee != "" {
-			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя доступно эксплуатации"}
+		canAssignLocal := a.Role == "branch_manager" && operations.IsBranchLocalType(p.WorkType) && p.ContractorID == ""
+		if a.Role != "operations" && p.Assignee != "" && !canAssignLocal {
+			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя по этому виду работ доступно эксплуатации"}
 		}
 		work, err := planner.Plan(ctx, r.PathValue("branch"), p)
 		if err == nil {
@@ -48,9 +49,20 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if err := decode(r, &p); err != nil {
 			return nil, err
 		}
-		if a.Role == "branch_manager" && p.Status != "in_progress" && p.Status != "completed" {
-			return nil, HTTPError{http.StatusForbidden, "Ответственный может начать и завершить назначенную работу"}
+		branchID, workID := r.PathValue("branch"), r.PathValue("work")
+		if a.Role == "branch_manager" {
+			w, err := s.Works.Get(ctx, branchID, workID)
+			if err != nil {
+				return nil, err
+			}
+			local := operations.IsBranchLocalWork(w.WorkType, w.AlertID, w.ContractorID)
+			if !local && w.AlertID == "" {
+				return nil, HTTPError{http.StatusForbidden, "Выполнение инженерных и подрядных работ контролирует служба эксплуатации"}
+			}
+			if !local && p.Status != "in_progress" && p.Status != "completed" {
+				return nil, HTTPError{http.StatusForbidden, "Ответственный может начать и завершить назначенную работу"}
+			}
 		}
-		return planner.Transition(ctx, r.PathValue("branch"), r.PathValue("work"), p)
+		return planner.Transition(ctx, branchID, workID, p)
 	}))
 }

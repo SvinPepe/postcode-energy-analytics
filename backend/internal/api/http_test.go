@@ -694,3 +694,172 @@ func TestAdminRoutesAndCanAdminister(t *testing.T) {
 		t.Fatalf("PUT tariff with tariff_id = %d, want 400", res.Code)
 	}
 }
+
+type routeWorksFake struct {
+	items map[string]operations.Work
+}
+
+func (f *routeWorksFake) List(_ context.Context, _ string) ([]operations.Work, error) {
+	return nil, nil
+}
+func (f *routeWorksFake) ListBranches(_ context.Context, _ []string) ([]operations.Work, error) {
+	return nil, nil
+}
+func (f *routeWorksFake) Get(_ context.Context, _, id string) (operations.Work, error) {
+	if w, ok := f.items[id]; ok {
+		return w, nil
+	}
+	return operations.Work{}, sql.ErrNoRows
+}
+func (f *routeWorksFake) Request(_ context.Context, k metering.Key, alert string) (operations.Work, error) {
+	return operations.Work{ID: "00000000-0000-4000-8000-000000000010", BranchID: k.BranchID, AlertID: alert, Status: "requested", ExecutionScope: "operations"}, nil
+}
+func (f *routeWorksFake) Assign(_ context.Context, branch, id, assignee, due string) (operations.Work, error) {
+	w := f.items[id]
+	w.Status = "assigned"
+	w.Assignee = &assignee
+	w.DueDate = &due
+	f.items[id] = w
+	return w, nil
+}
+func (f *routeWorksFake) SetContractor(context.Context, string, string, string) (operations.Work, error) {
+	return operations.Work{}, nil
+}
+func (f *routeWorksFake) Plan(_ context.Context, branch string, p operations.PlanInput) (operations.Work, error) {
+	wt := p.WorkType
+	scope := "operations"
+	if operations.IsBranchLocalWork(&wt, "", nil) {
+		scope = "branch"
+	}
+	status := "requested"
+	var assignee *string
+	if p.Assignee != "" {
+		status = "assigned"
+		a := p.Assignee
+		assignee = &a
+	}
+	w := operations.Work{
+		ID:             "00000000-0000-4000-8000-000000000099",
+		BranchID:       branch,
+		Title:          p.Title,
+		WorkType:       &wt,
+		Status:         status,
+		Assignee:       assignee,
+		DueDate:        &p.DueDate,
+		ExecutionScope: scope,
+	}
+	f.items[w.ID] = w
+	return w, nil
+}
+func (f *routeWorksFake) Transition(_ context.Context, _, id string, p operations.TransitionInput) (operations.Work, error) {
+	w := f.items[id]
+	w.Status = p.Status
+	w.Result = p.Result
+	f.items[id] = w
+	return w, nil
+}
+func (f *routeWorksFake) Contractors(context.Context, []string) ([]operations.Contractor, error) {
+	return nil, nil
+}
+func (f *routeWorksFake) Reminders(context.Context, []string) ([]operations.Reminder, error) {
+	return nil, nil
+}
+func (f *routeWorksFake) ListClarifications(context.Context, string) ([]operations.Clarification, error) {
+	return []operations.Clarification{{ID: "00000000-0000-4000-8000-000000000201", BranchID: "branch-b", ResourceID: "water", Period: "2026-10", Status: "open"}}, nil
+}
+func (f *routeWorksFake) ListBranchClarifications(context.Context, []string) ([]operations.Clarification, error) {
+	return f.ListClarifications(context.Background(), "")
+}
+func (f *routeWorksFake) RequestClarification(_ context.Context, branch, _ string, in operations.ClarifyInput) (operations.Clarification, error) {
+	return operations.Clarification{ID: "00000000-0000-4000-8000-000000000201", BranchID: branch, ResourceID: in.ResourceID, Period: in.Period, Status: "open"}, nil
+}
+func (f *routeWorksFake) ResolveClarification(_ context.Context, branch, _, id string, in operations.ResolveClarificationInput) (operations.Clarification, error) {
+	return operations.Clarification{ID: id, BranchID: branch, ResourceID: "water", Period: "2026-10", Status: "confirmed_zero", ResolutionNote: in.Note}, nil
+}
+func (f *routeWorksFake) ResolveClarificationByKey(_ context.Context, branch, _ string, in operations.ResolveClarificationInput) (operations.Clarification, error) {
+	return operations.Clarification{ID: "00000000-0000-4000-8000-000000000202", BranchID: branch, ResourceID: in.ResourceID, Period: in.Period, Status: "confirmed_zero", ResolutionNote: in.Note}, nil
+}
+func (f *routeWorksFake) SyncBranchClarifications(context.Context, string, string) error {
+	return nil
+}
+
+func TestClarificationsAndLocalWorkRouting(t *testing.T) {
+	cleaningType := "cleaning"
+	maintType := "maintenance"
+	works := &routeWorksFake{
+		items: map[string]operations.Work{
+			"00000000-0000-4000-8000-000000000011": {
+				ID: "00000000-0000-4000-8000-000000000011", BranchID: "branch-a", WorkType: &cleaningType, Status: "requested", ExecutionScope: "branch",
+			},
+			"00000000-0000-4000-8000-000000000012": {
+				ID: "00000000-0000-4000-8000-000000000012", BranchID: "branch-a", WorkType: &maintType, Status: "assigned", ExecutionScope: "operations",
+			},
+			"00000000-0000-4000-8000-000000000013": {
+				ID: "00000000-0000-4000-8000-000000000013", BranchID: "branch-a", AlertID: "branch-a.water.2026-10", Status: "assigned", ExecutionScope: "operations",
+			},
+		},
+	}
+	reg := &fakeRegistry{
+		actors: map[string]registry.Actor{
+			"u-emp":  {UserID: "u-emp", Login: "employee", Role: "employee", BranchIDs: []string{"branch-b"}},
+			"u-head": {UserID: "u-head", Login: "head", Role: "branch_manager", BranchIDs: []string{"branch-a"}},
+			"u-mgr":  {UserID: "u-mgr", Login: "manager", Role: "regional_manager", BranchIDs: []string{"branch-a", "branch-b"}},
+			"u-ops":  {UserID: "u-ops", Login: "operations", Role: "operations", BranchIDs: []string{"branch-a", "branch-b"}},
+		},
+	}
+	srv := Server{
+		Auth:     fakeAuth{"t-emp": "u-emp", "t-head": "u-head", "t-mgr": "u-mgr", "t-ops": "u-ops"},
+		Registry: reg,
+		Works:    works,
+		Insights: fakeInsights{},
+		Usage:    fakeUsage{},
+	}
+	h := http.NewServeMux()
+	srv.Routes(h)
+
+	// Clarifications: manager/head request, employee resolves; reversed roles get 403.
+	if res := doReq(h, "POST", "/api/v1/branches/branch-b/clarifications", "t-emp", []byte(`{"resource_id":"water","period":"2026-10"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("employee request clarification = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-b/clarifications", "t-mgr", []byte(`{"resource_id":"water","period":"2026-10"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("manager request clarification = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-b/clarifications/00000000-0000-4000-8000-000000000201/resolve", "t-mgr", []byte(`{"action":"confirm_zero","note":"ok"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("manager resolve clarification = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-b/clarifications/00000000-0000-4000-8000-000000000201/resolve", "t-emp", []byte(`{"action":"confirm_zero","note":"Простой"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("employee resolve clarification = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-b/clarifications/resolve", "t-emp", []byte(`{"resource_id":"water","period":"2026-10","action":"confirm_zero","note":"Простой"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("employee key resolve = %d %s", res.Code, res.Body.String())
+	}
+
+	// Local cleaning can be self-assigned and cancelled by branch_manager without operations.
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/planned-works", "t-head", []byte(`{"title":"Уборка холла","work_type":"cleaning","assignee":"Иванов","due_date":"2026-12-05","contractor_id":""}`), "application/json"); res.Code != 200 {
+		t.Fatalf("head plan local cleaning with assignee = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/planned-works", "t-head", []byte(`{"title":"ТО котла","work_type":"maintenance","assignee":"Иванов","due_date":"2026-12-05","contractor_id":""}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head plan maintenance with assignee = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "PATCH", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000011", "t-head", []byte(`{"assignee":"Сотрудник А","due_date":"2026-12-06"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("head assign local cleaning = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "PATCH", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000012", "t-head", []byte(`{"assignee":"Сотрудник А","due_date":"2026-12-06"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head assign maintenance = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "PATCH", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000013", "t-head", []byte(`{"assignee":"Сотрудник А","due_date":"2026-12-06"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head assign alert work = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000011/transition", "t-head", []byte(`{"from_status":"assigned","status":"cancelled","result":"Перенесена"}`), "application/json"); res.Code != 200 {
+		t.Fatalf("head cancel local cleaning = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000012/transition", "t-head", []byte(`{"from_status":"assigned","status":"in_progress","result":""}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head transition maintenance = %d, want 403", res.Code)
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000013/transition", "t-head", []byte(`{"from_status":"assigned","status":"in_progress","result":""}`), "application/json"); res.Code != 200 {
+		t.Fatalf("head start alert work = %d %s", res.Code, res.Body.String())
+	}
+	if res := doReq(h, "POST", "/api/v1/branches/branch-a/works/00000000-0000-4000-8000-000000000013/transition", "t-head", []byte(`{"from_status":"in_progress","status":"cancelled","result":"Нет"}`), "application/json"); res.Code != 403 {
+		t.Fatalf("head cancel alert work = %d, want 403", res.Code)
+	}
+}

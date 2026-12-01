@@ -14,14 +14,22 @@ func (s Server) meteringRoutes(mux *http.ServeMux, branch string) {
 		return s.Usage.Resources(ctx, r.PathValue("branch"))
 	}))
 	mux.HandleFunc("POST "+branch+"/readings/import-report", s.protect(registry.Record, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
-		return s.Usage.ImportCSV(ctx, a.UserID, r.PathValue("branch"), r.Body)
+		res, err := s.Usage.ImportCSV(ctx, a.UserID, r.PathValue("branch"), r.Body)
+		if err == nil {
+			s.syncBranchClarifications(ctx, r.PathValue("branch"), a.UserID)
+		}
+		return res, err
 	}))
 	mux.HandleFunc("POST "+branch+"/meter-events", s.protect(registry.Record, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		var input metering.CounterEvent
 		if err := decode(r, &input); err != nil {
 			return nil, err
 		}
-		return s.Usage.RecordEvent(ctx, a.UserID, r.PathValue("branch"), input)
+		res, err := s.Usage.RecordEvent(ctx, a.UserID, r.PathValue("branch"), input)
+		if err == nil {
+			s.syncBranchClarifications(ctx, r.PathValue("branch"), a.UserID)
+		}
+		return res, err
 	}))
 	mux.HandleFunc("GET "+branch+"/metering/export", s.exportMetering)
 }

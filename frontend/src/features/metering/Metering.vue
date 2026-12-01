@@ -60,6 +60,9 @@ const emit = defineEmits(['context'])
 watch([() => props.branch, resource, period], () => emit('context', {branch_id:props.branch,resource_id:resource.value,period:period.value}), {immediate:true})
 const usage = ref([])
 const history = ref([])
+const alerts = ref([])
+const clarifications = ref([])
+const clarifyDraft = ref({ key: '', action: '', note: '' })
 const loading = ref(true)
 const loadError = ref('')
 const actionKind = ref('')
@@ -118,10 +121,23 @@ const statuses = {
   complete: 'Полные данные',
   missing_reading: 'Нет замера на границе месяца',
   negative_delta: 'Нужно сверить отрицательную разницу',
+  suspicious_zero: 'Нужно уточнить нулевой расход',
   missing_tariff: 'Нет применимого тарифа',
   tariff_boundary: 'Нет замера на границе смены тарифа',
   incomplete_quantity: 'Расход не подтверждён',
 }
+const clarificationStatusTitles = {
+  open: 'Ожидает сверки в ОПС',
+  confirmed_zero: 'Ноль подтверждён ОПС',
+  confirmed_context: 'Пояснение сохранено',
+  reading_updated: 'Показания обновлены',
+  escalated: 'Передано в эксплуатацию',
+}
+const clarifyAlert = computed(() => alerts.value.find((a) => a.queue === 'clarify_data') || null)
+const openClarifications = computed(() => clarifications.value.filter((c) => c.status === 'open'))
+const currentClarification = computed(() =>
+  clarifications.value.find((c) => c.resource_id === resource.value && c.period === period.value) || null,
+)
 const rowStatuses = {
   inserted: 'Добавлена',
   updated: 'Изменена',
@@ -141,8 +157,26 @@ const chartSeries = computed(() => {
 })
 
 function calculationIssue(item) {
-  const reason = item.coverage === 'complete' ? item.cost_status : item.coverage
-  return reason === 'complete' ? '' : statuses[reason]
+  if (item.coverage !== 'complete') return statuses[item.coverage]
+  if (item.period === period.value && clarifyAlert.value?.reason_code === 'suspicious_zero') {
+    return statuses.suspicious_zero
+  }
+  return item.cost_status === 'complete' ? '' : statuses[item.cost_status]
+}
+
+function calculationSeverity(item) {
+  if (calculationIssue(item)) return 'warn'
+  if (item.period === period.value && currentClarification.value?.status === 'confirmed_zero') return 'info'
+  return 'success'
+}
+
+function calculationLabel(item) {
+  const issue = calculationIssue(item)
+  if (issue) return issue
+  if (item.period === period.value && currentClarification.value?.status === 'confirmed_zero') {
+    return 'Ноль подтверждён ОПС'
+  }
+  return 'Полные данные'
 }
 
 watch([resource, period, meter], () => {
@@ -176,7 +210,7 @@ async function load() {
     }
     const toPeriod = chartAnchorPeriod.value
     const fromPeriod = shiftPeriod(toPeriod, -11) || previous || toPeriod
-    const [result, hist] = await Promise.all([
+    const [result, hist, alertRows, clarifyRows] = await Promise.all([
       Promise.all(periods.map((p) => api(url + '/calculation' + periodQuery(p, requestedResource)))),
       api(
         url +
@@ -187,10 +221,14 @@ async function load() {
           '&to=' +
           encodeURIComponent(toPeriod),
       ).catch(() => []),
+      api(url + '/alerts' + periodQuery(requestedPeriod, requestedResource)).catch(() => []),
+      api(url + '/clarifications').catch(() => []),
     ])
     if (id !== request) return
     usage.value = result
     history.value = Array.isArray(hist) ? hist : []
+    alerts.value = Array.isArray(alertRows) ? alertRows : []
+    clarifications.value = Array.isArray(clarifyRows) ? clarifyRows : []
     if (!meters.value.some((item) => item.meter_id === meter.value)) {
       meter.value = meters.value[0]?.meter_id || ''
     }
@@ -352,6 +390,53 @@ function saveEvent() {
   })
 }
 
+function focusClarificationReading(item) {
+  if (item.resource_id && item.resource_id !== resource.value) {
+    resource.value = item.resource_id
+  }
+  if (item.period && item.period !== period.value) {
+    period.value = item.period
+    syncPeriodDates()
+  }
+  load()
+  readingMethod.value = 'manual'
+  nextTick(() => readingInput.value?.$el?.focus?.())
+}
+
+function openClarifyDraft(item, action) {
+  const key = `${item.resource_id}:${item.period}`
+  if (clarifyDraft.value.key === key && clarifyDraft.value.action === action) {
+    clarifyDraft.value = { key: '', action: '', note: '' }
+    return
+  }
+  clarifyDraft.value = { key, action, note: '' }
+}
+
+function submitClarification(item, action, note = '') {
+  return runAction('clarify', async () => {
+    const endpoint = item.clarification_id
+      ? `${url}/clarifications/${item.clarification_id}/resolve`
+      : `${url}/clarifications/resolve`
+    const saved = await api(endpoint, {
+      method: 'POST',
+      body: {
+        ...(item.clarification_id ? {} : { resource_id: item.resource_id, period: item.period }),
+        action,
+        note: note.trim(),
+      },
+    })
+    clarifyDraft.value = { key: '', action: '', note: '' }
+    message.value = clarificationStatusTitles[saved.status] || 'Решение сохранено'
+    toast.add({
+      severity: saved.status === 'escalated' ? 'warn' : 'success',
+      summary: message.value,
+      detail: `${item.resource_id} · ${item.period}`,
+      life: 3200,
+    })
+    await load()
+  })
+}
+
 function download() {
   return runAction('export', async () => {
     const query = new URLSearchParams({
@@ -419,8 +504,8 @@ function download() {
       <div v-if="current" class="filter-status-box">
         <small>Статус расчёта</small>
         <Tag
-          :value="calculationIssue(current) ? calculationIssue(current) : 'Полные данные'"
-          :severity="calculationIssue(current) ? 'warn' : 'success'"
+          :value="calculationLabel(current)"
+          :severity="calculationSeverity(current)"
         />
       </div>
     </div>
@@ -440,6 +525,155 @@ function download() {
       <strong>{{ current.meters?.length || 0 }}</strong>
     </div>
   </div>
+
+  <section
+    v-if="openClarifications.length || (canRecord && clarifyAlert?.reason_code === 'suspicious_zero') || (currentClarification && currentClarification.status !== 'open')"
+    class="panel clarify-panel"
+    aria-label="Сверка и уточнение данных"
+  >
+    <div class="clarify-head">
+      <div>
+        <h2>Сверка и уточнение данных</h2>
+        <p class="reading-help">
+          Обрабатывается сотрудником или руководителем ОПС без вызова службы эксплуатации; при неисправности счётчика передайте заявку в эксплуатацию.
+        </p>
+      </div>
+    </div>
+    <p v-if="actionKind === 'clarify' && actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
+    <p v-else-if="actionKind === 'clarify' && message" class="notice notice-info" role="status">{{ message }}</p>
+
+    <article
+      v-if="!openClarifications.some((c) => c.resource_id === resource && c.period === period) && clarifyAlert?.reason_code === 'suspicious_zero'"
+      class="clarify-card"
+    >
+      <div class="clarify-card-head">
+        <Tag value="Подозрительный ноль" severity="warn" />
+        <strong>{{ active?.name || resource }} · {{ period }}</strong>
+      </div>
+      <p>{{ clarifyAlert.recommendation }}</p>
+      <div v-if="canRecord" class="clarify-actions">
+        <Button
+          type="button"
+          label="Подтвердить нулевой расход"
+          size="small"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="openClarifyDraft({ resource_id: resource, period }, 'confirm_zero')"
+        />
+        <Button
+          type="button"
+          label="Передать в эксплуатацию"
+          size="small"
+          severity="warn"
+          outlined
+          :disabled="busy"
+          @click="openClarifyDraft({ resource_id: resource, period }, 'escalate')"
+        />
+      </div>
+      <form
+        v-if="canRecord && clarifyDraft.key === `${resource}:${period}`"
+        class="clarify-form"
+        @submit.prevent="submitClarification({ resource_id: resource, period }, clarifyDraft.action, clarifyDraft.note)"
+      >
+        <label>
+          {{ clarifyDraft.action === 'confirm_zero' ? 'Причина нулевого расхода (например, закрытие/простой ОПС)' : 'Комментарий для службы эксплуатации' }}
+          <InputText v-model="clarifyDraft.note" maxlength="1000" :required="clarifyDraft.action === 'confirm_zero'" placeholder="Опишите причину…" />
+        </label>
+        <div class="clarify-form-actions">
+          <Button
+            type="submit"
+            :label="clarifyDraft.action === 'confirm_zero' ? 'Сохранить подтверждение' : 'Отправить в эксплуатацию'"
+            size="small"
+            :disabled="busy || (clarifyDraft.action === 'confirm_zero' && !clarifyDraft.note.trim())"
+          />
+          <Button type="button" label="Отмена" size="small" severity="secondary" text @click="clarifyDraft.key = ''" />
+        </div>
+      </form>
+    </article>
+
+    <article v-for="item in openClarifications" :key="item.clarification_id" class="clarify-card">
+      <div class="clarify-card-head">
+        <Tag :value="item.source_queue === 'check_consumption' ? 'Пояснить рост' : 'Сверка показаний'" severity="info" />
+        <strong>{{ resources.find((r) => r.resource_id === item.resource_id)?.name || item.resource_id }} · {{ item.period }}</strong>
+      </div>
+      <p>{{ item.prompt }}</p>
+      <div v-if="canRecord" class="clarify-actions">
+        <Button
+          type="button"
+          label="Внести показание"
+          size="small"
+          outlined
+          :disabled="busy"
+          @click="focusClarificationReading(item)"
+        />
+        <Button
+          v-if="item.reason_code === 'suspicious_zero'"
+          type="button"
+          label="Подтвердить ноль"
+          size="small"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="openClarifyDraft(item, 'confirm_zero')"
+        />
+        <Button
+          v-if="item.source_queue === 'check_consumption'"
+          type="button"
+          label="Пояснить причину (ремонт / расширение)"
+          size="small"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="openClarifyDraft(item, 'confirm_context')"
+        />
+        <Button
+          type="button"
+          label="Передать в эксплуатацию"
+          size="small"
+          severity="warn"
+          outlined
+          :disabled="busy"
+          @click="openClarifyDraft(item, 'escalate')"
+        />
+      </div>
+      <form
+        v-if="canRecord && clarifyDraft.key === `${item.resource_id}:${item.period}`"
+        class="clarify-form"
+        @submit.prevent="submitClarification(item, clarifyDraft.action, clarifyDraft.note)"
+      >
+        <label>
+          {{
+            clarifyDraft.action === 'confirm_zero'
+              ? 'Почему расход равен 0 (простой/закрытие ОПС)'
+              : clarifyDraft.action === 'confirm_context'
+                ? 'Причина изменения расхода (ремонт, новые помещения, оборудование)'
+                : 'Что неисправно / что проверить службе эксплуатации'
+          }}
+          <InputText
+            v-model="clarifyDraft.note"
+            maxlength="1000"
+            :required="clarifyDraft.action !== 'escalate'"
+            placeholder="Короткий комментарий…"
+          />
+        </label>
+        <div class="clarify-form-actions">
+          <Button
+            type="submit"
+            :label="clarifyDraft.action === 'escalate' ? 'Создать заявку в эксплуатацию' : 'Сохранить ответ'"
+            size="small"
+            :disabled="busy || (clarifyDraft.action !== 'escalate' && !clarifyDraft.note.trim())"
+          />
+          <Button type="button" label="Отмена" size="small" severity="secondary" text @click="clarifyDraft.key = ''" />
+        </div>
+      </form>
+    </article>
+
+    <p v-if="currentClarification && currentClarification.status !== 'open'" class="notice notice-info">
+      {{ period }} · {{ clarificationStatusTitles[currentClarification.status] || currentClarification.status }}
+      <template v-if="currentClarification.resolution_note"> — {{ currentClarification.resolution_note }}</template>
+    </p>
+  </section>
 
   <section v-if="canRecord && resources.length" class="panel metering-write" aria-labelledby="reading-heading">
     <h2 id="reading-heading">Передача показаний</h2>
@@ -657,8 +891,8 @@ function download() {
               <td><template v-if="item.cost_rub != null">{{ money(item.cost_rub) }}</template><template v-else>—</template></td>
               <td>
                 <Tag
-                  :value="calculationIssue(item) || 'Полные данные'"
-                  :severity="calculationIssue(item) ? 'warn' : 'success'"
+                  :value="calculationLabel(item)"
+                  :severity="calculationSeverity(item)"
                 />
               </td>
             </tr>
@@ -909,6 +1143,45 @@ function download() {
 .rejected {
   background: var(--danger-bg);
   color: var(--danger-ink);
+}
+.clarify-panel {
+  display: grid;
+  gap: 12px;
+}
+.clarify-card {
+  padding: 14px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 8px;
+}
+.clarify-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.clarify-card p {
+  margin: 0;
+  font-size: 13.5px;
+}
+.clarify-actions,
+.clarify-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.clarify-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+}
+.clarify-form label {
+  margin: 0;
+}
+.clarify-form :deep(input) {
+  width: 100%;
 }
 @media (max-width: 820px) {
   .metering-filter-grid {

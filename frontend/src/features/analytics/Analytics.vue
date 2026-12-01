@@ -598,6 +598,7 @@ function signed(val) {
                   type="button"
                   class="quantity-button"
                   :disabled="loading"
+                  :title="metric(row, resource)?.assessment_status === 'clarify_data' ? 'Требуется сверка показаний в ОПС' : undefined"
                   :aria-label="`${row.name}: открыть расчёт — ${resource.name}`"
                   @click="openDetail(row.branch_id, resource.resource_id)"
                 >
@@ -605,6 +606,12 @@ function signed(val) {
                 </button>
                 <span v-else class="missing-value">{{ missing(metric(row, resource)) }}</span>
                 <small v-if="value(metric(row, resource)) !== null">{{ unit(resource) }}</small>
+                <small
+                  v-if="metric(row, resource)?.assessment_status === 'clarify_data' && value(metric(row, resource)) !== null"
+                  class="clarify-hint"
+                >
+                  сверка
+                </small>
               </td>
               <td class="priority-column" :class="{ 'col-sorted': sortKey === 'overrun' }">
                 <strong v-if="rowOverrunRub(row) !== null" class="priority-money" :class="{ 'is-excess': rowOverrunRub(row) > 0 }">

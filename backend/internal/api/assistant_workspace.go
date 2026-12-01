@@ -211,7 +211,8 @@ func (s Server) proposeAssistantAction(ctx context.Context, a registry.Actor, r 
 	}
 	draft := assistant.Action{Owner: a.UserID, Authority: assistantAuthority(a, r), Kind: name, BranchID: p.BranchID, WorkID: p.WorkID, Title: p.Title}
 	if name == "prepare_work" {
-		if !a.Allows(registry.PlanWork, p.BranchID) || (a.Role != "operations" && p.Assignee != "") {
+		canAssignLocal := a.Role == "branch_manager" && operations.IsBranchLocalType(p.WorkType) && p.ContractorID == ""
+		if !a.Allows(registry.PlanWork, p.BranchID) || (a.Role != "operations" && p.Assignee != "" && !canAssignLocal) {
 			return src, HTTPError{403, "Нет права планирования или назначения"}
 		}
 		if strings.TrimSpace(p.Title) == "" || utf8.RuneCountInString(p.Title) > 500 || utf8.RuneCountInString(p.Assignee) > 200 {

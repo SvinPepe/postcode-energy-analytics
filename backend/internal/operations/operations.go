@@ -25,20 +25,36 @@ var migrationFiles embed.FS
 var Migrations = migrate.MustLoad("operations", migrationFiles)
 
 type Work struct {
-	Title        string          `json:"title"`
-	WorkType     *string         `json:"work_type"`
-	ContractorID *string         `json:"contractor_id"`
-	Result       string          `json:"result"`
-	ExternalID   *string         `json:"external_id"`
-	CompletedOn  *string         `json:"completed_on"`
-	ID           string          `json:"work_id"`
-	BranchID     string          `json:"branch_id"`
-	AlertID      string          `json:"alert_id"`
-	Basis        analytics.Alert `json:"original_basis"`
-	Current      metering.Key    `json:"current_calculation_ref"`
-	Status       string          `json:"status"`
-	Assignee     *string         `json:"assignee"`
-	DueDate      *string         `json:"due_date"`
+	Title          string          `json:"title"`
+	WorkType       *string         `json:"work_type"`
+	ContractorID   *string         `json:"contractor_id"`
+	Result         string          `json:"result"`
+	ExternalID     *string         `json:"external_id"`
+	CompletedOn    *string         `json:"completed_on"`
+	ID             string          `json:"work_id"`
+	BranchID       string          `json:"branch_id"`
+	AlertID        string          `json:"alert_id"`
+	Basis          analytics.Alert `json:"original_basis"`
+	Current        metering.Key    `json:"current_calculation_ref"`
+	Status         string          `json:"status"`
+	Assignee       *string         `json:"assignee"`
+	DueDate        *string         `json:"due_date"`
+	ExecutionScope string          `json:"execution_scope"`
+}
+
+// IsBranchLocalType reports whether a planned work type can be assigned and
+// completed directly by a branch manager without operations dispatch.
+func IsBranchLocalType(workType string) bool {
+	return workType == "cleaning" || workType == "inspection"
+}
+
+// IsBranchLocalWork reports whether an existing work order belongs to local
+// branch execution rather than the operations group.
+func IsBranchLocalWork(workType *string, alertID string, contractorID *string) bool {
+	if alertID != "" || (contractorID != nil && *contractorID != "") || workType == nil {
+		return false
+	}
+	return IsBranchLocalType(*workType)
 }
 
 func (w Work) MarshalJSON() ([]byte, error) {
@@ -64,6 +80,7 @@ type Manager interface {
 type Service struct {
 	DB       *sql.DB
 	Insights analytics.Reader
+	Usage    metering.Reader
 }
 
 const columns = "work_id,branch_id,COALESCE(alert_id,''),original_basis,status,assignee,due_date::text,title,work_type,contractor_id,result,external_id,completed_on::text"
@@ -77,6 +94,10 @@ func scan(row interface{ Scan(...any) error }) (Work, error) {
 	}
 	err = json.Unmarshal(raw, &w.Basis)
 	w.Current = w.Basis.Key
+	w.ExecutionScope = "operations"
+	if IsBranchLocalWork(w.WorkType, w.AlertID, w.ContractorID) {
+		w.ExecutionScope = "branch"
+	}
 	return w, err
 }
 
