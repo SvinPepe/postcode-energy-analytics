@@ -45,6 +45,7 @@ const networkDemoAccounts = [
   { login: 'network-regional', label: 'Региональный · Свердловская область' },
   { login: 'network-city', label: 'Городской · Екатеринбург' },
   { login: 'network-facility', label: 'Ответственный · сортировочный центр' },
+  { login: 'network-employee', label: 'Сотрудник · сортировочный центр Екатеринбург · 01' },
   { login: 'network-operations', label: 'Эксплуатация · Свердловская область' },
 ]
 const otherDemoAccounts = [
