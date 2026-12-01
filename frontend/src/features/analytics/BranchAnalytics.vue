@@ -402,15 +402,13 @@ async function request(card) {
 .recommendation-markdown :deep(ol) {
   padding-left: 1.5rem;
 }
-.recommendation-markdown :deep(pre),
-.recommendation-markdown :deep(table) {
+.recommendation-markdown :deep(pre) {
   display: block;
   max-width: 100%;
   overflow-x: auto;
 }
 .recommendation-markdown :deep(table) {
   border-collapse: collapse;
-  margin: 10px 0;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
