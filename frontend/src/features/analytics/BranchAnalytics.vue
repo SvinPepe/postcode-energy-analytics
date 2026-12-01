@@ -24,7 +24,7 @@ import SignalComparisonChart from '../../components/charts/SignalComparisonChart
 import MonthlyTrendChart from '../../components/charts/MonthlyTrendChart.vue'
 import { renderAnswer } from './assistantMarkdown.js'
 
-const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
+const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId', 'overrunBasis'])
 const canRequest = computed(() => ['regional_manager', 'city_manager'].includes(props.role))
 const canClarify = computed(() => ['regional_manager', 'city_manager', 'branch_manager'].includes(props.role))
 const emit = defineEmits(['works'])
@@ -33,6 +33,8 @@ const period = ref(props.initialPeriod || '2026-10'),
   cards = ref([]),
   series = ref([]),
   history = ref([]),
+  efficiency = ref(null),
+  efficiencyUnavailable = ref(false),
   clarifications = ref([]),
   clarifyPrompt = ref(''),
   clarifyOpenFor = ref(''),
@@ -61,6 +63,58 @@ const moneyStatusTitles = {
   tariff_boundary: 'нет единого тарифа за период',
   no_comparable_rate: 'нет единого тарифа за период',
   missing_tariff: 'нет тарифа за период',
+}
+const efficiencyStatuses = {
+  missing_usage: 'За выбранный месяц нет рассчитанного расхода.',
+  insufficient_baseline: 'Недостаточно данных для оценки по истории объекта.',
+  incomplete_current_data: 'Для оценки нужны полные показания и данные об условиях работы за месяц.',
+  unconfirmed_zero: 'Требуется сверка нулевого расхода.',
+  confirmed_zero: 'Нулевой расход подтверждён. Для этого месяца индекс не рассчитывается.',
+  zero_baseline: 'По имеющейся истории ожидаемый расход слишком мал для сравнения.',
+  unstable_baseline: 'Расход по истории объекта пока нельзя оценить надёжно.',
+  extrapolated: 'Условия этого месяца выходят за пределы данных базового года.',
+}
+const efficiencyFactors = {
+  days: 'дни в месяце',
+  open_hours: 'часы работы',
+  visitors: 'посещаемость',
+  hdd18: 'потребность в отоплении',
+  cdd22: 'потребность в охлаждении',
+}
+const comparisonBases = {
+  own_history: {
+    title: 'Прошлые месяцы объекта',
+    description: 'Медиана сопоставимых прошлых месяцев. Для сезонного расхода берётся тот же месяц прошлых лет.',
+  },
+  similar_branches: {
+    title: 'Похожие объекты',
+    description: 'Медиана расхода за тот же месяц у аналогов с поправкой на площадь.',
+  },
+}
+const overrun = computed(() => cards.value[0])
+const overrunTariff = computed(() => {
+  const current = series.value[1]
+  if (overrun.value?.priority_rub == null || overrun.value.calculation_id !== current?.calculation_id) return null
+  // A published amount is based on one common tariff across all contributing meters.
+  return current.meters[0]?.tariffs[0]?.rate_rub_per_unit ?? null
+})
+const modeledOverrun = computed(() => {
+  const estimate = efficiency.value?.modeled_overrun
+  if (props.overrunBasis === 'comparison' || !estimate ||
+    estimate.calculation_id !== series.value[1]?.calculation_id) return null
+  return estimate
+})
+const historicalDelta = computed(() => {
+  const estimate = efficiency.value
+  if (estimate?.index == null || estimate.quantity == null || estimate.expected_quantity == null) return null
+  return {
+    quantity: diffDecimal(estimate.quantity, estimate.expected_quantity),
+    percent: diffDecimal(estimate.index, '100'),
+  }
+})
+
+function signedValue(value) {
+  return (Number(value) > 0 ? '+' : '') + number(value)
 }
 
 const costDelta = computed(() => {
@@ -100,7 +154,7 @@ async function load() {
   const resId = props.resourceId || 'water'
   const previous = prevPeriod(period.value)
   const fromPeriod = shiftPeriod(period.value, -5) || previous || period.value
-  const [alerts, prevCalc, currCalc, histRows, clarifyRows] = await Promise.all([
+  const [alerts, prevCalc, currCalc, histRows, clarifyRows, baseline] = await Promise.all([
     api(url + '/alerts' + periodQuery(period.value, resId)),
     api(url + '/calculation' + periodQuery(previous || period.value, resId)),
     api(url + '/calculation' + periodQuery(period.value, resId)),
@@ -114,11 +168,14 @@ async function load() {
         encodeURIComponent(period.value),
     ).catch(() => []),
     api(url + '/clarifications').catch(() => []),
+    api(url + '/efficiency' + periodQuery(period.value, resId)).catch(() => null),
   ])
   cards.value = alerts
   series.value = [prevCalc, currCalc]
   history.value = Array.isArray(histRows) ? histRows : []
   clarifications.value = Array.isArray(clarifyRows) ? clarifyRows : []
+  efficiency.value = baseline
+  efficiencyUnavailable.value = !baseline
   loaded.value = true
 }
 
@@ -249,6 +306,104 @@ async function request(card) {
         </div>
       </div>
 
+      <section class="overrun-calculation" aria-label="Как посчитан перерасход">
+        <h3>Как посчитан перерасход</h3>
+        <template v-if="modeledOverrun">
+          <p class="overrun-total">Оценка по ресурсу <strong>{{ money(modeledOverrun.excess_cost_rub) }}</strong></p>
+          <div class="overrun-basis">
+            <h4>С учётом погоды и режима работы</h4>
+            <dl class="calculation-values">
+              <div>
+                <dt>Фактический расход</dt>
+                <dd>{{ number(efficiency.quantity, 6) }} кВт·ч</dd>
+              </div>
+              <div>
+                <dt>Ожидаемый расход</dt>
+                <dd>{{ number(efficiency.expected_quantity, 6) }} кВт·ч</dd>
+              </div>
+              <div>
+                <dt>Расход сверх ожидаемого</dt>
+                <dd>{{ number(modeledOverrun.excess_quantity, 6) }} кВт·ч</dd>
+              </div>
+              <div>
+                <dt>Средняя цена за месяц</dt>
+                <dd>{{ number(modeledOverrun.average_price_rub_per_unit, 6) }} ₽/кВт·ч</dd>
+              </div>
+            </dl>
+            <p class="muted">Умножаем расход сверх ожидаемого на среднюю цену. Средняя цена — стоимость всего расхода за месяц, делённая на его объём.</p>
+          </div>
+        </template>
+        <p v-else-if="overrunBasis === 'modeled'" class="muted">Не удалось сверить оценку с текущим расчётом. Обновите сводку и снова откройте разбор.</p>
+        <template v-else-if="overrun?.signals.length">
+          <p v-if="overrun.priority_rub !== null" class="overrun-total">
+            Оценка по ресурсу <strong>{{ money(overrun.priority_rub) }}</strong>
+          </p>
+          <p class="muted">
+            Факт {{ number(overrun.actual_quantity, 6) }} {{ unitLabel(overrun.unit, props.resourceId) }}
+            <template v-if="overrunTariff !== null">
+              · единый тариф {{ number(overrunTariff, 6) }} ₽/{{ unitLabel(overrun.unit, props.resourceId) }}
+            </template>
+          </p>
+          <div v-for="signal in overrun.signals" :key="signal.basis" class="overrun-basis">
+            <h4>{{ comparisonBases[signal.basis]?.title }}</h4>
+            <small>{{ comparisonBases[signal.basis]?.description }}</small>
+            <dl class="calculation-values">
+              <div>
+                <dt>Ориентир</dt>
+                <dd>{{ number(signal.expected_quantity, 6) }} {{ unitLabel(overrun.unit, props.resourceId) }}</dd>
+              </div>
+              <div>
+                <dt>Факт минус ориентир</dt>
+                <dd>+{{ number(signal.excess_quantity, 6) }} {{ unitLabel(overrun.unit, props.resourceId) }}</dd>
+              </div>
+              <div v-if="signal.excess_cost_rub !== null">
+                <dt>Разница × тариф</dt>
+                <dd>{{ money(signal.excess_cost_rub) }}</dd>
+              </div>
+            </dl>
+          </div>
+          <p v-if="overrun.priority_rub === null" class="muted">Оценка в рублях недоступна: {{ moneyStatusTitles[overrun.money_status] || moneyStatusTitles.incomplete_quantity }}.</p>
+          <p v-else-if="overrunTariff === null" class="muted">Тариф в текущем расчёте не совпал с версией оценки. Обновите разбор.</p>
+          <p v-if="overrun.priority_rub !== null && overrun.signals.length > 1" class="muted">В сумму по объекту входит меньшая из этих оценок.</p>
+        </template>
+        <p v-else-if="!overrun" class="muted">Расход в пределах доступных ориентиров.</p>
+        <p v-else-if="overrun.queue === 'clarify_data'" class="muted">Сначала требуется сверить показания.</p>
+        <p v-else class="muted">Недостаточно данных для оценки перерасхода.</p>
+      </section>
+
+      <section class="history-baseline" aria-label="Расход относительно своей истории">
+        <h3>Расход относительно своей истории</h3>
+        <p v-if="efficiencyUnavailable" class="muted">Не удалось загрузить оценку по истории.</p>
+        <template v-else-if="efficiency">
+          <dl class="calculation-values">
+            <div v-if="efficiency.quantity !== null">
+              <dt>Фактический расход</dt>
+              <dd>{{ number(efficiency.quantity, 6) }} {{ unitLabel(efficiency.unit, efficiency.resource_id) }}</dd>
+            </div>
+            <div v-if="efficiency.expected_quantity !== null">
+              <dt>Ожидаемый расход</dt>
+              <dd>{{ number(efficiency.expected_quantity) }} {{ unitLabel(efficiency.unit, efficiency.resource_id) }}</dd>
+            </div>
+            <div v-if="efficiency.index !== null">
+              <dt>Индекс к своей истории</dt>
+              <dd>{{ number(efficiency.index) }}</dd>
+            </div>
+            <div v-if="historicalDelta">
+              <dt>Отличие от ожидаемого</dt>
+              <dd>{{ signedValue(historicalDelta.quantity) }} {{ unitLabel(efficiency.unit, efficiency.resource_id) }} ({{ signedValue(historicalDelta.percent) }}%)</dd>
+            </div>
+          </dl>
+          <p v-if="efficiency.index !== null" class="muted">
+            База за {{ efficiency.baseline_year }} год. Учтены {{ efficiency.factors.map(factor => efficiencyFactors[factor] || factor).join(', ') }}.
+            Индекс 100 означает совпадение с ожидаемым расходом по этой базе.
+            <template v-if="efficiency.heating_balance_c !== null">
+              Расчётная температура начала отопления — {{ number(efficiency.heating_balance_c) }} °C.
+            </template>
+          </p>
+          <p v-else class="muted">{{ efficiencyStatuses[efficiency.status] }}</p>
+        </template>
+      </section>
+
       <p v-if="tariffGrowthExplained" class="notice notice-info">
         Расход снизился с {{ number(series[0].quantity) }} до
         {{ number(series[1].quantity) }} {{ unitLabel(series[1].unit, props.resourceId) }}. Рост платы
@@ -273,19 +428,6 @@ async function request(card) {
       />
       <h3>{{ card.recommendation }}</h3>
 
-      <template v-if="card.queue !== 'insufficient_data'">
-        <p v-if="card.priority_rub !== null" class="priority-line">
-          Приоритет проверки: <b>{{ money(card.priority_rub) }}</b>
-        </p>
-        <p v-if="card.priority_rub !== null" class="muted">
-          Минимум по доступным основаниям ниже. Это другая оценка, чем превышение сетевого демо-ориентира.
-        </p>
-        <p v-else class="priority-line">
-          Денежный приоритет:
-          <b>{{ moneyStatusTitles[card.money_status] || moneyStatusTitles.incomplete_quantity }}</b>
-        </p>
-      </template>
-
       <SignalComparisonChart
         v-if="card.signals.length || series.length === 2"
         :unit="unitLabel(card.unit || series[1]?.unit, props.resourceId)"
@@ -295,25 +437,6 @@ async function request(card) {
         :previous-quantity="series[0]?.quantity"
         :signals="card.signals"
       />
-
-      <div v-if="card.signals.length" class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Основание</th>
-              <th>Ориентир</th>
-              <th>Отклонение</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in card.signals" :key="s.basis">
-              <td>{{ s.basis === 'own_history' ? 'Собственная история' : 'Похожие отделения' }}</td>
-              <td>{{ number(s.expected_quantity) }} {{ unitLabel(card.unit, props.resourceId) }}</td>
-              <td>{{ money(s.excess_cost_rub) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
 
       <p v-if="card.possible_effect" class="notice">
         Условная оценка возможного эффекта: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
@@ -423,6 +546,31 @@ async function request(card) {
   min-width: 0;
   gap: 16px;
 }
+.history-baseline, .overrun-calculation {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+.history-baseline h3, .overrun-calculation h3 { margin: 0 0 8px; }
+.history-baseline p, .overrun-calculation p { margin: 8px 0 0; }
+.overrun-total strong { color: var(--accent); margin-inline-start: 4px; }
+.overrun-basis {
+  padding: 10px 0 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--stroke);
+}
+.overrun-basis h4 { margin: 0; font-size: 14px; }
+.overrun-basis small { margin: 2px 0 8px; }
+.calculation-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+.calculation-values dt { color: var(--muted); font-size: 13px; }
+.calculation-values dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; }
 .alert-card {
   padding: 18px;
   border: 1px solid var(--stroke);
@@ -435,10 +583,6 @@ async function request(card) {
 .alert-card h3 {
   margin: 0 0 8px;
   font-size: 17px;
-}
-.priority-line {
-  font-size: 14px;
-  margin-bottom: 10px;
 }
 .alert-actions {
   display: flex;

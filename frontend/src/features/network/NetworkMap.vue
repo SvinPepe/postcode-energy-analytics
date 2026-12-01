@@ -8,6 +8,7 @@ import geometry from './russia-regions.json'
 import yandexLogo from './yandex-tiles-logo.png'
 import { clusterByGrid, featureGeoSummary, spreadMarkers, unwrapFeature, unwrapLongitude } from './networkGeo'
 import { indexTone, kinds, kindShortLabels } from './networkMetrics'
+import { electricityAlertIndex, electricityDeviationLabel, electricityDeviationStatus } from '../analytics/electricityDeviations'
 import { apiBlob, money, number } from '../../api'
 
 const props = defineProps({
@@ -27,11 +28,12 @@ const mapEl = ref(null)
 const filterMode = ref('all')
 const schemeMode = ref(false)
 const autoFallback = ref(false)
+const tilesNotConfigured = ref(false)
 const compactHeight = computed(() => props.singleObject)
 
 const filterOptions = [
   { value: 'all', label: 'Все' },
-  { value: 'excess', label: 'Превышение > 120' },
+  { value: 'excess', label: 'Превышение > 20%' },
 ]
 const modeOptions = [
   { value: false, label: 'Карта' },
@@ -82,13 +84,9 @@ const sourceObjects = computed(() => {
 const filteredObjects = computed(() => {
   if (props.singleObject || filterMode.value === 'all') return sourceObjects.value
   return sourceObjects.value.filter(
-    (row) => row.anomaly_count > 0 || (row.index != null && Number(row.index) > 120),
+    (row) => row.anomaly_count > 0,
   )
 })
-
-const hiddenExcessCount = computed(() =>
-  sourceObjects.value.filter((row) => row.anomaly_count > 0 || (row.index != null && Number(row.index) > 120)).length,
-)
 
 let map = null
 let tileLayer = null
@@ -108,7 +106,7 @@ function escapeHtml(text) {
 function buildTooltipHtml(row) {
   const tone = indexTone(row.index)
   const palette = tonePalette[tone]
-  const indexText = row.index == null ? 'Нет оценки' : number(row.index)
+  const indexText = row.index == null ? electricityDeviationStatus(row.deviationStatus) : electricityDeviationLabel(row.index)
   const kindLabel = row.kind ? kinds[row.kind] || row.kind : `${row.object_count} объектов`
   const addrLine = row.address ? `<div class="net-tt-sub">${escapeHtml(row.address)}</div>` : ''
   const metricLine =
@@ -117,7 +115,7 @@ function buildTooltipHtml(row) {
       : 'Нет расчёта по ресурсу'
   const excessLine =
     row.anomaly_count > 0
-      ? `<div class="net-tt-alert">Превышений: ${row.anomaly_count}${row.excess_cost_rub ? ` · ${escapeHtml(money(row.excess_cost_rub))}` : ''}</div>`
+      ? `<div class="net-tt-alert">Превышений: ${row.anomaly_count}${row.excess_cost_rub ? ` · электричество ${escapeHtml(money(row.excess_cost_rub))}` : ''}</div>`
       : ''
   const hint = props.singleObject
     ? ''
@@ -128,6 +126,7 @@ function buildTooltipHtml(row) {
       <span class="net-tt-badge" style="background:${palette.soft};color:${palette.stroke}">${escapeHtml(indexText)}</span>
     </div>
     <div class="net-tt-sub">${escapeHtml(kindLabel)}</div>
+    ${row.index != null ? '<div class="net-tt-sub">К ожидаемому расходу электричества</div>' : ''}
     ${addrLine}
     <div class="net-tt-metric">${metricLine}</div>
     ${excessLine}
@@ -152,12 +151,12 @@ function clusterTitle(cluster) {
 function buildClusterTooltipHtml(cluster) {
   const tone = indexTone(cluster.displayIndex)
   const palette = tonePalette[tone]
-  const displayText = cluster.displayIndex == null ? 'Нет оценки' : number(cluster.displayIndex)
-  const avgText = cluster.weightedIndex == null ? '—' : number(cluster.weightedIndex)
-  const maxText = cluster.maxIndex == null ? '—' : number(cluster.maxIndex)
+  const displayText = cluster.displayIndex == null ? 'Недостаточно данных' : electricityDeviationLabel(cluster.displayIndex)
+  const avgText = cluster.weightedIndex == null ? '—' : electricityDeviationLabel(cluster.weightedIndex)
+  const maxText = cluster.maxIndex == null ? '—' : electricityDeviationLabel(cluster.maxIndex)
   const peakHighlight =
     cluster.maxIndex != null &&
-    cluster.maxIndex > 120 &&
+    cluster.maxIndex > electricityAlertIndex &&
     cluster.weightedIndex != null &&
     Math.abs(cluster.maxIndex - cluster.weightedIndex) >= 1
   const metricLine =
@@ -166,14 +165,14 @@ function buildClusterTooltipHtml(cluster) {
       : 'Нет расчёта по ресурсу'
   const excessLine =
     cluster.anomalyCount > 0
-      ? `<div class="net-tt-alert">С превышением (&gt; 120): ${cluster.anomalyCount} из ${cluster.count}${cluster.excessCostRub ? ` · ${escapeHtml(money(cluster.excessCostRub))}` : ''}</div>`
+      ? `<div class="net-tt-alert">С превышением &gt; 20%: ${cluster.anomalyCount} из ${cluster.count}${cluster.excessCostRub ? ` · электричество ${escapeHtml(money(cluster.excessCostRub))}` : ''}</div>`
       : ''
   return `<div class="net-tt">
     <div class="net-tt-head">
       <strong>${escapeHtml(clusterTitle(cluster))} · ${cluster.count} об.</strong>
       <span class="net-tt-badge" style="background:${palette.soft};color:${palette.stroke}">${escapeHtml(displayText)}</span>
     </div>
-    <div class="net-tt-sub">Средний индекс: ${escapeHtml(avgText)} · Макс.: ${escapeHtml(maxText)}${peakHighlight ? ' (показан пик)' : ''}</div>
+    <div class="net-tt-sub">Электричество к ожидаемому · суммарно ${escapeHtml(avgText)} · максимум ${escapeHtml(maxText)}${peakHighlight ? ' (показан пик)' : ''}</div>
     <div class="net-tt-metric">${metricLine}</div>
     ${excessLine}
     <div class="net-tt-hint">Нажмите, чтобы приблизить кластер</div>
@@ -218,12 +217,15 @@ function createTileLayer() {
   layer.on('tileload', () => {
     tileLoaded = true
   })
-  layer.on('tileerror', () => {
+  layer.on('tileerror', ({ error }) => {
     tileFailed = true
+    if (error?.status === 503 && error.message === 'Подложка карты не настроена') {
+      tilesNotConfigured.value = true
+    }
   })
   layer.on('load', () => {
     if (!tileLoaded && tileFailed && !schemeMode.value) {
-      autoFallback.value = true
+      autoFallback.value = !tilesNotConfigured.value
       schemeMode.value = true
     }
   })
@@ -250,7 +252,7 @@ function regionStyle(feature) {
   const palette = tonePalette[tone]
 
   if (props.level === 'region') {
-    const visible = Boolean(row) && (!props.singleObject && (filterMode.value === 'all' || row.anomaly_count > 0 || Number(row.index) > 120))
+    const visible = Boolean(row) && (!props.singleObject && (filterMode.value === 'all' || row.anomaly_count > 0))
     if (!visible) {
       return {
         color: schemeMode.value ? '#d3dcef' : '#cfd9eb',
@@ -325,7 +327,7 @@ function makeMarkerIcon(row, displayLabel) {
   const palette = tonePalette[tone]
   const active = props.selectedId && row.id === props.selectedId
   const hasExcess = row.anomaly_count > 0
-  const idx = row.index == null ? '—' : Math.round(Number(row.index))
+  const idx = row.index == null ? '—' : electricityDeviationLabel(Math.round(Number(row.index)))
   const badge = row.kind ? kindShortLabels[row.kind] || '' : ''
   return L.divIcon({
     className: 'net-pin-wrap',
@@ -343,7 +345,7 @@ function makeClusterIcon(cluster) {
   const tone = indexTone(cluster.displayIndex)
   const palette = tonePalette[tone]
   const hasExcess = cluster.anomalyCount > 0
-  const idx = cluster.displayIndex == null ? '—' : Math.round(Number(cluster.displayIndex))
+  const idx = cluster.displayIndex == null ? '—' : electricityDeviationLabel(Math.round(Number(cluster.displayIndex)))
   return L.divIcon({
     className: 'net-pin-wrap',
     iconSize: [0, 0],
@@ -567,9 +569,8 @@ defineExpose({ resetView: () => fitView(true) })
 <template>
   <div class="network-map">
     <div class="map-toolbar">
-      <div class="map-toolbar-group">
+      <div v-if="!singleObject" class="map-toolbar-group">
         <SelectButton
-          v-if="!singleObject"
           v-model="filterMode"
           :options="filterOptions"
           optionLabel="label"
@@ -578,12 +579,10 @@ defineExpose({ resetView: () => fitView(true) })
           size="small"
           aria-label="Фильтр меток карты"
         />
-        <span v-if="!singleObject && filterMode === 'all' && hiddenExcessCount" class="map-excess-pill">
-          {{ hiddenExcessCount }} с индексом &gt; 120
-        </span>
       </div>
       <div class="map-toolbar-group">
         <SelectButton
+          v-if="!tilesNotConfigured"
           :modelValue="schemeMode"
           @update:modelValue="switchScheme"
           :options="modeOptions"
@@ -593,7 +592,8 @@ defineExpose({ resetView: () => fitView(true) })
           size="small"
           aria-label="Режим подложки карты"
         />
-        <span v-if="autoFallback" class="map-fallback-note" role="status">Подложка недоступна. Нажмите «Карта», чтобы повторить.</span>
+        <small v-else class="muted" role="status">Схема объектов</small>
+        <small v-if="autoFallback" class="muted" role="status">Подложка временно недоступна. Нажмите «Карта», чтобы повторить.</small>
       </div>
     </div>
 
@@ -618,13 +618,13 @@ defineExpose({ resetView: () => fitView(true) })
     </div>
 
     <p v-if="!singleObject && filterMode === 'excess' && !filteredObjects.length" class="muted map-empty-filter">
-      В этом срезе нет точек с превышением индекса (&gt; 120).
+      В этом срезе нет точек с превышением более 20%.
     </p>
 
-    <ul class="network-map-legend" aria-label="Цвета индекса и сигналы">
-      <li><i class="dot-efficient" />До 100 (норма)</li>
-      <li><i class="dot-elevated" />100–120 (выше ориентира)</li>
-      <li><i class="dot-excess" />Свыше 120 (превышение)</li>
+    <ul class="network-map-legend" aria-label="Отклонение от ожидаемого расхода электричества">
+      <li><i class="dot-efficient" />На уровне ожидаемого или ниже</li>
+      <li><i class="dot-elevated" />До +20%</li>
+      <li><i class="dot-excess" />Более +20%</li>
       <li><i class="dot-missing" />Недостаточно данных</li>
       <li><i class="dot-excess-ring" />Есть объекты с превышением</li>
     </ul>
@@ -648,19 +648,6 @@ defineExpose({ resetView: () => fitView(true) })
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.map-excess-pill,
-.map-fallback-note {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-.map-fallback-note {
-  background: var(--warning-bg);
-  color: var(--warning-ink);
 }
 .network-map-frame {
   position: relative;
