@@ -26,6 +26,40 @@ def fixture():
 
 
 class EfficiencyTests(unittest.TestCase):
+    def test_change_point_retains_summer_load_and_is_frozen_after_training(self):
+        archive = fixture()
+        temperatures = [-8, -6, -2, 5, 12, 18, 23, 21, 14, 7, 0, -5]
+        for (region, period), weather in archive.weather.items():
+            year, month = map(int, period.split('-'))
+            days = calendar.monthrange(year, month)[1]
+            temperature = temperatures[month - 1]
+            weather.update(mean_temperature_c=str(temperature), hdd18=str(max(0, 18 - temperature) * days), cdd22=str(max(0, temperature - 22) * days))
+            attendance = archive.attendance['branch', period]
+            quantity = 4 * days + 2 * float(attendance['open_hours']) + .2 * float(attendance['visitors']) + 3 * max(0, 16 - temperature) * days + .5 * float(weather['cdd22'])
+            archive.consumption['branch', 'EL', period][0]['consumption'] = str(quantity)
+        winter = assess(archive, 'branch', 'EL', '2025-01', 2024)
+        summer = assess(archive, 'branch', 'EL', '2025-07', 2024)
+        self.assertEqual(winter['heating_balance_c'], 16)
+        self.assertEqual(winter['index'], 100)
+        self.assertEqual(summer['index'], 100)
+        self.assertGreater(summer['expected'], 0)
+        self.assertEqual(summer['baseline_zero_predictions'], 0)
+        archive.consumption['branch', 'EL', '2025-01'][0]['consumption'] = str(winter['quantity'] * 2)
+        changed = assess(archive, 'branch', 'EL', '2025-01', 2024)
+        self.assertEqual(changed['heating_balance_c'], 16)
+        self.assertEqual(changed['expected'], winter['expected'])
+        self.assertEqual(changed['index'], 200)
+
+    def test_changed_baseline_invalidates_the_cached_model(self):
+        archive = fixture()
+        original = assess(archive, 'branch', 'EL', '2025-01', 2024)
+        for (branch, resource, period), rows in archive.consumption.items():
+            if period.startswith('2024-'):
+                rows[0]['consumption'] = str(float(rows[0]['consumption']) * 2)
+        changed = assess(archive, 'branch', 'EL', '2025-01', 2024)
+        self.assertAlmostEqual(changed['expected'], original['expected'] * 2, places=5)
+        self.assertEqual(changed['index'], 50)
+
     def test_electric_heating_is_predicted_from_its_own_weather_history(self):
         archive = fixture()
         winter = assess(archive, "branch", "EL", "2025-01", 2024)

@@ -1,5 +1,5 @@
 {
-  "method": "candidate-frozen-nnls-v1",
+  "method": "candidate-frozen-change-point-v2",
   "experimental": true,
   "archive_sha256": "58013e852f824820320d5749711c31ea7c655bfc1250ca8d786bfe3089b53dc2",
   "baseline_year": 2024,
@@ -7,14 +7,14 @@
   "server_changed": false,
   "held_out_next_year_diagnostics": {
     "EL": {
-      "assessed": 367,
-      "excluded": 63,
-      "wmape_percent": 3.11
+      "assessed": 387,
+      "excluded": 43,
+      "wmape_percent": 3.24
     },
     "HEAT": {
-      "assessed": 283,
-      "excluded": 52,
-      "wmape_percent": 6.1
+      "assessed": 286,
+      "excluded": 49,
+      "wmape_percent": 4.54
     },
     "WATER": {
       "assessed": 387,
@@ -22,9 +22,9 @@
       "wmape_percent": 2.77
     },
     "GAS": {
-      "assessed": 31,
-      "excluded": 16,
-      "wmape_percent": 8.5
+      "assessed": 37,
+      "excluded": 10,
+      "wmape_percent": 4.15
     }
   },
   "labeled_cases": [
@@ -56,8 +56,8 @@
       "period": "2026-02",
       "status": "assessed",
       "quantity": 11.239,
-      "expected": 6.5169,
-      "index": 172.46,
+      "expected": 6.719433,
+      "index": 167.26,
       "labeled_baseline": 6.69,
       "flag_above_120": true
     },
@@ -100,8 +100,8 @@
       "period": "2026-01",
       "status": "assessed",
       "quantity": 1331.525,
-      "expected": 717.565513,
-      "index": 185.56,
+      "expected": 744.405426,
+      "index": 178.87,
       "labeled_baseline": 765.244,
       "flag_above_120": true
     },
@@ -111,8 +111,8 @@
       "period": "2025-02",
       "status": "assessed",
       "quantity": 321.511,
-      "expected": 206.228264,
-      "index": 155.9,
+      "expected": 203.78652,
+      "index": 157.77,
       "labeled_baseline": 197.246,
       "flag_above_120": true
     },
@@ -162,9 +162,8 @@
     }
   ],
   "coverage": {
-    "assessed": 101,
-    "extrapolated": 1,
-    "unstable_baseline": 2
+    "assessed": 102,
+    "extrapolated": 2
   },
   "electric_heating_cases": [
     {
@@ -173,7 +172,9 @@
       "old_electricity_index": 702.23,
       "index": 102.56,
       "baseline_zero_predictions": 0,
-      "leave_one_out_wmape_percent": 4.85
+      "leave_one_out_wmape_percent": 4.85,
+      "heating_balance_c": null,
+      "weather_basis": "recorded_hdd18"
     },
     {
       "branch_id": "OPS-24-012",
@@ -181,23 +182,29 @@
       "old_electricity_index": 766.09,
       "index": 104.17,
       "baseline_zero_predictions": 0,
-      "leave_one_out_wmape_percent": 4.39
+      "leave_one_out_wmape_percent": 4.39,
+      "heating_balance_c": null,
+      "weather_basis": "recorded_hdd18"
     },
     {
       "branch_id": "OPS-47-011",
-      "status": "unstable_baseline",
+      "status": "assessed",
       "old_electricity_index": 526.32,
-      "index": 105.98,
-      "baseline_zero_predictions": 1,
-      "leave_one_out_wmape_percent": 5.93
+      "index": 109.47,
+      "baseline_zero_predictions": 0,
+      "leave_one_out_wmape_percent": 4.66,
+      "heating_balance_c": 16,
+      "weather_basis": "monthly_mean_change_point"
     },
     {
       "branch_id": "OPS-47-012",
-      "status": "unstable_baseline",
+      "status": "extrapolated",
       "old_electricity_index": 567.21,
-      "index": 100.83,
-      "baseline_zero_predictions": 1,
-      "leave_one_out_wmape_percent": 5.12
+      "index": 103.23,
+      "baseline_zero_predictions": 0,
+      "leave_one_out_wmape_percent": 4.33,
+      "heating_balance_c": 16,
+      "weather_basis": "monthly_mean_change_point"
     }
   ]
 }

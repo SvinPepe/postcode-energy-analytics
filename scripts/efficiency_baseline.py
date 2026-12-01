@@ -21,12 +21,17 @@ import zipfile
 UNITS = {"EL": "kWh", "HEAT": "Gcal", "GAS": "m3", "WATER": "m3"}
 
 
-def number(value):
+def finite(value):
     try:
         result = float(value)
     except (ValueError, TypeError):
         return None
-    return result if math.isfinite(result) and result >= 0 else None
+    return result if math.isfinite(result) else None
+
+
+def number(value):
+    result = finite(value)
+    return result if result is not None and result >= 0 else None
 
 
 def features(resource, heating):
@@ -103,6 +108,35 @@ def diagnostics(training, names, model):
     }
 
 
+def weather_basis(row, balance):
+    if balance is None:
+        return row
+    # This is a monthly-mean temperature hinge, NOT a reconstructed daily HDD.
+    return row | {"heating_degree_proxy": max(0.0, balance - row["mean_temperature_c"]) * row["days"]}
+
+
+def select_model(training, names):
+    """Choose heating onset using only leave-one-month-out baseline error.
+
+    The standard recorded-HDD model remains a candidate. A monthly change-point
+    candidate needs measured mean temperature for every baseline month.
+    """
+    balances = [None]
+    if "hdd18" in names and all(r.get("mean_temperature_c") is not None for r in training):
+        balances += [10, 12, 14, 16, 18]
+    candidates = []
+    for balance in balances:
+        predictors = ["heating_degree_proxy" if name == "hdd18" and balance is not None else name for name in names]
+        transformed = [weather_basis(row, balance) for row in training]
+        model = fit(transformed, predictors)
+        quality = diagnostics(transformed, predictors, model)
+        candidates.append((quality["baseline_zero_predictions"], quality["leave_one_out_wmape_percent"] or 0, balance, model, quality))
+    # A model that erases a known nonzero baseline month cannot win against a
+    # candidate that represents every month; among eligible candidates use LOO.
+    best = min(candidates, key=lambda item: (item[0] > 0, item[1]))
+    return best[2], best[3], best[4]
+
+
 def combined_index(metrics, required, prices):
     """Resource-cost index in explicit FIXED prices, never a physical EUI.
 
@@ -157,6 +191,7 @@ class Archive:
             return None, "unknown_heating_or_resource"
         attendance = self.attendance.get((branch_id, period), {})
         weather = self.weather.get((branch["region_id"], period), {})
+        row["mean_temperature_c"] = finite(weather.get("mean_temperature_c"))
         for name in names:
             if name == "days":
                 continue
@@ -185,16 +220,26 @@ def assess(archive, branch_id, resource, period, baseline_year):
         return result
     if any(row["meters"] != current["meters"] for row in training):
         return result | {"status": "changed_meter_set"}
-    model = fit(training, names)
-    quality = diagnostics(training, names, model)
-    expected = predict(model, current)
+    # The loaded archive is immutable during a run. Include all baseline inputs
+    # in the key so diagnostics remain correct if a test edits historical data.
+    cache = archive.__dict__.setdefault("_baseline_models", {})
+    fingerprint = tuple((r["period"], r["quantity"], r.get("mean_temperature_c"), *(r[name] for name in names)) for r in training)
+    cache_key = branch_id, resource, baseline_year, fingerprint
+    if cache_key not in cache:
+        cache[cache_key] = select_model(training, names)
+    balance, model, quality = cache[cache_key]
+    if balance is not None and current.get("mean_temperature_c") is None:
+        return result | {"status": "missing_mean_temperature_c"}
+    expected = predict(model, weather_basis(current, balance))
     if expected <= 1e-9:
         return result | quality | {"status": "zero_baseline", "expected": 0.0}
     # Report, do not silently clamp, operating/weather inputs outside calibration.
     extrapolated = [name for name in names if name != "days" and not min(r[name] / r["days"] for r in training) - 1e-9 <= current[name] / current["days"] <= max(r[name] / r["days"] for r in training) + 1e-9]
+    if balance is not None and not min(r["mean_temperature_c"] for r in training) <= current["mean_temperature_c"] <= max(r["mean_temperature_c"] for r in training):
+        extrapolated.append("mean_temperature_c")
     status = "unstable_baseline" if quality["baseline_zero_predictions"] else "extrapolated" if extrapolated else "assessed"
     result.update(quality)
-    result.update(status=status, expected=round(expected, 6), index=round(100 * current["quantity"] / expected, 2), coefficients={k: round(v, 8) for k, v in model.items()}, extrapolated=extrapolated)
+    result.update(status=status, expected=round(expected, 6), index=round(100 * current["quantity"] / expected, 2), coefficients={k: round(v, 8) for k, v in model.items()}, heating_balance_c=balance, weather_basis="recorded_hdd18" if balance is None else "monthly_mean_change_point", extrapolated=extrapolated)
     return result
 
 
@@ -242,7 +287,7 @@ def evaluate(archive, baseline_year, period):
         samples = archive.consumption[(truth["branch_id"], truth["resource_id"], truth["month"])]
         counterfactual = float(truth["baseline_volume"]) + sum(float(r["consumption"]) for r in samples if r["meter_id"] != truth["meter_id"])
         labeled.append({k: row.get(k) for k in ("branch_id", "resource_id", "period", "status", "quantity", "expected", "index")} | {"labeled_baseline": counterfactual, "flag_above_120": row.get("index", 0) > 120 if row["status"] == "assessed" else None})
-    return {"method": "candidate-frozen-nnls-v1", "experimental": True, "archive_sha256": archive.sha256, "baseline_year": baseline_year, "period": period, "server_changed": False, "held_out_next_year_diagnostics": errors, "labeled_cases": labeled, "rows": target_rows}
+    return {"method": "candidate-frozen-change-point-v2", "experimental": True, "archive_sha256": archive.sha256, "baseline_year": baseline_year, "period": period, "server_changed": False, "held_out_next_year_diagnostics": errors, "labeled_cases": labeled, "rows": target_rows}
 
 
 def main():
@@ -267,7 +312,7 @@ def main():
     if args.summary:
         rows = result.pop("rows")
         result["coverage"] = dict(sorted(Counter(row["status"] for row in rows).items()))
-        result["electric_heating_cases"] = [{k: row.get(k) for k in ("branch_id", "status", "old_electricity_index", "index", "baseline_zero_predictions", "leave_one_out_wmape_percent")} for row in rows if row["resource_id"] == "EL" and row["heating_type"] == "electric"]
+        result["electric_heating_cases"] = [{k: row.get(k) for k in ("branch_id", "status", "old_electricity_index", "index", "baseline_zero_predictions", "leave_one_out_wmape_percent", "heating_balance_c", "weather_basis")} for row in rows if row["resource_id"] == "EL" and row["heating_type"] == "electric"]
     text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     if args.output:
         args.output.write_text(text, encoding="utf-8")
