@@ -28,6 +28,7 @@ const identities = [
   [employee, 'employee', 1],
 ]
 await call('networkAnalytics', { status: 401 })
+await call('networkMapTile', { z: '2', x: '1', y: '1', status: 401 })
 for (const [as, role, count] of identities) {
   await login(as)
   const me = await call('me', { as })
@@ -39,6 +40,7 @@ for (const [as, role, count] of identities) {
   if (as === employee) assert.deepEqual(me.branch_ids, [branch])
 }
 assert.equal((await call('branch', { as: employee, branch })).type_id, 'sorting_center')
+await call('networkMapTile', { as: employee, z: '2', x: '4', y: '1', status: 400 })
 await call('branch', { as: employee, branch: foreignBranch, status: 403 })
 
 const network = (as, query) => call('networkAnalytics', { as, query })

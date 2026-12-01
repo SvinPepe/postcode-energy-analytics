@@ -5,9 +5,10 @@ import 'leaflet/dist/leaflet.css'
 import Button from 'primevue/button'
 import SelectButton from 'primevue/selectbutton'
 import geometry from './russia-regions.json'
+import yandexLogo from './yandex-tiles-logo.png'
 import { clusterByGrid, featureGeoSummary, spreadMarkers, unwrapFeature, unwrapLongitude } from './networkGeo'
 import { indexTone, kinds, kindShortLabels } from './networkMetrics'
-import { money, number } from '../../api'
+import { apiBlob, money, number } from '../../api'
 
 const props = defineProps({
   level: { type: String, required: true },
@@ -94,8 +95,6 @@ let tileLayer = null
 let regionsLayer = null
 let markersLayer = null
 let resizeObserver = null
-let tileLoaded = false
-let tileErrors = 0
 let lastFitSignature = ''
 
 function escapeHtml(text) {
@@ -182,22 +181,54 @@ function buildClusterTooltipHtml(cluster) {
 }
 
 function createTileLayer() {
-  const layer = L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    {
-      maxZoom: 18,
-      attribution: '© Esri · Natural Earth',
+  const requests = new WeakMap()
+  const YandexLayer = L.GridLayer.extend({
+    createTile({ z, x, y }, done) {
+      const tile = document.createElement('img')
+      tile.alt = ''
+      const request = new AbortController()
+      requests.set(tile, request)
+      apiBlob(`/analytics/network/tiles/${z}/${x}/${y}`, { signal: request.signal })
+        .then(async (blob) => {
+          if (request.signal.aborted) return
+          const url = URL.createObjectURL(blob)
+          try {
+            tile.src = url
+            await tile.decode()
+          } finally {
+            URL.revokeObjectURL(url)
+          }
+        })
+        .then(() => {
+          if (!request.signal.aborted) done(null, tile)
+        }, (error) => {
+          if (!request.signal.aborted) done(error, tile)
+        })
+        .finally(() => requests.delete(tile))
+      return tile
     },
-  )
+  })
+  const layer = new YandexLayer({ attribution: '© Яндекс Карты' })
+  let tileLoaded = false
+  let tileFailed = false
+  layer.on('loading', () => {
+    tileLoaded = false
+    tileFailed = false
+  })
   layer.on('tileload', () => {
     tileLoaded = true
   })
   layer.on('tileerror', () => {
-    tileErrors++
-    if (!tileLoaded && tileErrors >= 3 && !schemeMode.value) {
+    tileFailed = true
+  })
+  layer.on('load', () => {
+    if (!tileLoaded && tileFailed && !schemeMode.value) {
       autoFallback.value = true
       schemeMode.value = true
     }
+  })
+  layer.on('tileunload', ({ tile }) => {
+    requests.get(tile)?.abort()
   })
   return layer
 }
@@ -475,12 +506,7 @@ function fitView(force = false) {
 
 function switchScheme(nextScheme) {
   schemeMode.value = nextScheme
-  if (!nextScheme) {
-    tileErrors = 0
-    autoFallback.value = false
-  }
-  syncTileLayer()
-  renderRegions()
+  autoFallback.value = false
 }
 
 onMounted(() => {
@@ -567,12 +593,15 @@ defineExpose({ resetView: () => fitView(true) })
           size="small"
           aria-label="Режим подложки карты"
         />
-        <span v-if="autoFallback" class="map-fallback-note">Нет доступа к тайлам</span>
+        <span v-if="autoFallback" class="map-fallback-note" role="status">Подложка недоступна. Нажмите «Карта», чтобы повторить.</span>
       </div>
     </div>
 
     <div class="network-map-frame" :class="{ 'is-compact': compactHeight, 'is-scheme': schemeMode }">
       <div ref="mapEl" class="network-map-canvas" aria-label="Интерактивная карта объектов Почты России" />
+      <a v-if="!schemeMode" class="map-provider-logo" href="https://yandex.ru/maps/" target="_blank" rel="noopener noreferrer">
+        <img :src="yandexLogo" width="132" height="72" alt="Яндекс Карты" />
+      </a>
       <div class="map-zoom-controls" aria-label="Управление масштабом карты">
         <Button type="button" label="+" size="small" severity="secondary" outlined aria-label="Приблизить" @click="map?.zoomIn()" />
         <Button type="button" label="−" size="small" severity="secondary" outlined aria-label="Отдалить" @click="map?.zoomOut()" />
@@ -671,6 +700,13 @@ defineExpose({ resetView: () => fitView(true) })
   min-height: 30px;
   padding: 4px 8px;
   margin: 0;
+}
+.map-provider-logo {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 650;
+  line-height: 0;
 }
 .map-empty-filter {
   margin: 0;

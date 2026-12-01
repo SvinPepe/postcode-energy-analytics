@@ -63,9 +63,10 @@ export async function api(path, { method = 'GET', body, csv = false, signal } = 
   }
 }
 
-export async function apiBlob(path) {
+export async function apiBlob(path, { signal } = {}) {
   const res = await fetch(base + path, {
     headers: authHeaders(),
+    signal,
   })
   if (!res.ok) {
     await parseError(res, path)
