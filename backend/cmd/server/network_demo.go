@@ -97,6 +97,16 @@ type demoResource struct {
 var demoResources = []demoResource{{"EL", "kWh", 690}, {"HEAT", "Gcal", 224000}, {"GAS", "м³", 820}, {"water", "м³", 4800}}
 var networkStart = time.Date(2025, time.November, 1, 0, 0, 0, 0, time.UTC)
 
+func demoRatingPrices() []analytics.RatingPrice {
+	prices := make([]analytics.RatingPrice, 0, len(demoResources))
+	for _, resource := range demoResources {
+		prices = append(prices, analytics.RatingPrice{
+			ResourceID: resource.id, Unit: resource.unit, Rate: decimal.New(resource.rate, -2).StringFixed(2),
+		})
+	}
+	return prices
+}
+
 func seedNetwork(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO registry_roles(role_id,name) VALUES
  ('federal_manager','Федеральный менеджер'),('city_manager','Городской менеджер') ON CONFLICT DO NOTHING`); err != nil {
@@ -113,6 +123,9 @@ func seedNetwork(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if region.expand {
+			if err := seedNetworkWeather(ctx, tx, region); err != nil {
+				return err
+			}
 			for _, resource := range demoResources {
 				id := "NET-" + region.id + "-" + resource.id
 				rate := decimal.New(resource.rate+int64(i)*7, -2).String()
@@ -168,8 +181,11 @@ func seedFacility(ctx context.Context, tx *sql.Tx, region demoRegion, city demoC
 		return err
 	}
 	inserted, err := created.RowsAffected()
-	if err != nil || inserted == 0 {
+	if err != nil {
 		return err
+	}
+	if inserted == 0 {
+		return seedFacilityHistory(ctx, tx, id, region, cityIndex, variant, area, profile)
 	}
 	heating := "district_heat"
 	if variant == 2 && profile.kind != "ops" {
@@ -194,7 +210,7 @@ func seedFacility(ctx context.Context, tx *sql.Tx, region demoRegion, city demoC
 			return err
 		}
 	}
-	return nil
+	return seedFacilityHistory(ctx, tx, id, region, cityIndex, variant, area, profile)
 }
 
 func seedFacilityMeter(ctx context.Context, tx *sql.Tx, id, regionID string, cityIndex, variant int, area int64, profile facilityProfile, resource demoResource) error {

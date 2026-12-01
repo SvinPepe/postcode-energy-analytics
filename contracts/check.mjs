@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { example, operations, request, response } from './validation.mjs'
 response('branchCustomFields', await example('custom-fields'))
+for (const item of await example('branch-efficiency')) response('branchEfficiency', item)
 request('saveCustomFieldValue', {value:'9007199254740993.01'})
 request('saveCustomFieldValue', {value:false})
 request('saveCustomFieldValue', {value:null})

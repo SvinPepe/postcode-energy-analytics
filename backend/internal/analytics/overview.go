@@ -204,7 +204,7 @@ func (s OverviewService) Overview(ctx context.Context, scope []string, query Ove
 						if resource.ID == "EL" && value.Unit == "kWh" {
 							if area, err := decimal.NewFromString(branch.Area); err == nil && area.IsPositive() {
 								expected := area.Mul(ElectricityProfile(overviewProfileKind(branch), month.Month()))
-								if actual, err := decimal.NewFromString(*value.Quantity); err == nil && expected.IsPositive() {
+								if actual, err := decimal.NewFromString(*value.Quantity); err == nil && actual.IsPositive() && expected.IsPositive() {
 									eff := index(actual, expected).StringFixed(2)
 									row.EfficiencyIndex = &eff
 								}

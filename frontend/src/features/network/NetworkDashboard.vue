@@ -7,10 +7,11 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import AppIcon from '../../components/AppIcon.vue'
 import BranchAnalytics from '../analytics/BranchAnalytics.vue'
+import { electricityDeviationLabel, electricityDeviationStatus, loadElectricityDeviations } from '../analytics/electricityDeviations'
 import { api, money, number, resourceTitle, shiftPeriod, unitLabel } from '../../api'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
 import NetworkMap from './NetworkMap.vue'
-import { indexSeverity, indexTone, kinds } from './networkMetrics'
+import { indexSeverity, indexTone, kinds, withElectricityDeviations } from './networkMetrics'
 
 const props = defineProps({ account: Object, branch: Object, catalog: Object })
 const emit = defineEmits(['open-branch', 'metering', 'works', 'context'])
@@ -35,18 +36,13 @@ const viewport = ref(null)
 const networkMapRef = ref(null)
 const works = ref([])
 const error = ref('')
+const deviationError = ref(false)
 const loading = ref(true)
 const refresh = ref(0)
 const inspection = ref(null)
 const inspectionOpen = ref(false)
 
 const resources = computed(() => props.catalog?.resources || [])
-const resourceOptions = computed(() =>
-  resources.value.map((item) => ({
-    ...item,
-    optionLabel: `${resourceTitle(item.resource_id)} · ${unitLabel(item.unit_label || item.unit, item.resource_id)}`,
-  })),
-)
 const unit = computed(() => {
   const item = resources.value.find((entry) => entry.resource_id === resource.value)
   return unitLabel(item?.unit_label || item?.unit || report.value?.unit, resource.value)
@@ -66,7 +62,7 @@ const tableTitle = computed(
 )
 
 const regionOptions = computed(() => [
-  { id: '__all__', name: 'Все доступные регионы' },
+  { id: '__all__', name: 'Все регионы' },
   ...(report.value?.regions || []),
 ])
 const regionSelect = computed({
@@ -74,7 +70,7 @@ const regionSelect = computed({
   set: (v) => chooseRegion(v === '__all__' ? '' : v),
 })
 const cityOptions = computed(() => [
-  { id: '__all__', name: 'Все населённые пункты' },
+  { id: '__all__', name: 'Все' },
   ...(report.value?.cities || []),
 ])
 const citySelect = computed({
@@ -230,20 +226,26 @@ watch(
     if (region.value) query.set('region_id', region.value)
     if (city.value) query.set('city_id', city.value)
     if (kind.value) query.set('kind', kind.value)
+    if (objectDashboard.value) query.set('level', 'object')
     loading.value = true
     error.value = ''
     try {
       const needObjectMap = !objectDashboard.value && !city.value
       const objectQuery = new URLSearchParams(query)
       objectQuery.set('level', 'object')
-      const [next, nextObjects, nextWorks] = await Promise.all([
+      const previousPeriod = shiftPeriod(period.value, -1)
+      const [next, nextObjects, nextWorks, currentEstimates, previousEstimates] = await Promise.all([
         api(`/analytics/network?${query}`, { signal: request.signal }),
         needObjectMap ? api(`/analytics/network?${objectQuery}`, { signal: request.signal }) : null,
         objectDashboard.value ? api('/works', { signal: request.signal }).catch(() => []) : [],
+        loadElectricityDeviations(period.value, { signal: request.signal }).catch(() => null),
+        previousPeriod ? loadElectricityDeviations(previousPeriod, { signal: request.signal }).catch(() => ({})) : {},
       ])
       if (request.signal.aborted) return
-      report.value = next
-      objectReport.value = needObjectMap ? nextObjects : next
+      const withEstimates = withElectricityDeviations(next, nextObjects || next, currentEstimates || {}, previousEstimates)
+      report.value = withEstimates.report
+      objectReport.value = { ...(nextObjects || next), rows: withEstimates.objects }
+      deviationError.value = currentEstimates === null
       works.value = nextWorks.filter((work) => work.branch_id === props.branch?.branch_id)
     } catch (e) {
       if (!request.signal.aborted) error.value = e.message
@@ -323,7 +325,7 @@ function formatTrend(change) {
   if (change == null) return '—'
   const num = Number(change)
   const sign = num > 0 ? '+' : ''
-  return `${sign}${number(change)} п.`
+  return `${sign}${number(change)} п. п.`
 }
 
 function trendTone(change) {
@@ -444,11 +446,11 @@ function trendTone(change) {
           </div>
         </label>
         <div class="filter-field">
-          <span class="filter-label">Ресурс (расход и затраты)</span>
+          <span class="filter-label">Ресурс</span>
           <Select
             v-model="resource"
-            :options="resourceOptions"
-            optionLabel="optionLabel"
+            :options="resources"
+            optionLabel="name"
             optionValue="resource_id"
             aria-label="Ресурс (расход и затраты)"
           />
@@ -464,57 +466,51 @@ function trendTone(change) {
     <p v-else-if="!report?.summary.object_count" class="network-state panel">По выбранным фильтрам нет доступных объектов.</p>
 
     <template v-else>
-      <div class="kpi-grid network-kpi-grid">
+      <div v-if="deviationError" class="notice notice-error network-error" role="alert">
+        <span>Не удалось загрузить отклонения расхода электричества.</span>
+        <Button type="button" label="Повторить" size="small" severity="secondary" outlined @click="refresh++" />
+      </div>
+      <div class="kpi-grid network-kpi-grid" aria-label="Сводка по выбранным объектам">
         <div class="kpi-card">
-          <div class="kpi-top">
-            <small>Расход</small>
-            <Tag :value="activeResourceName" severity="secondary" />
-          </div>
-          <strong>{{ amount(report.summary.quantity, unit) }}</strong>
-          <small>Данные по {{ report.summary.quantity_count }} из {{ report.summary.object_count }} об.</small>
+          <small class="network-kpi-label">Расход · {{ activeResourceName }}</small>
+          <strong class="network-kpi-value">{{ report.summary.quantity == null ? '—' : number(report.summary.quantity) }}</strong>
+          <small v-if="report.summary.quantity != null">
+            {{ unit }}<template v-if="report.summary.object_count > 1"> · {{ report.summary.quantity_count }} из {{ report.summary.object_count }} объектов</template>
+          </small>
+          <small v-else>Нет данных о расходе</small>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-top">
-            <small>Затраты</small>
-            <Tag :value="activeResourceName" severity="secondary" />
-          </div>
-          <strong>{{ report.summary.cost_rub == null ? '—' : money(report.summary.cost_rub) }}</strong>
-          <small>Данные по {{ report.summary.cost_count }} из {{ report.summary.object_count }} об.</small>
+          <small class="network-kpi-label">Затраты · {{ activeResourceName }}</small>
+          <strong class="network-kpi-value">{{ report.summary.cost_rub == null ? '—' : money(report.summary.cost_rub) }}</strong>
+          <small v-if="report.summary.cost_rub == null">Нет данных о затратах</small>
+          <small v-else-if="report.summary.object_count > 1">{{ report.summary.cost_count }} из {{ report.summary.object_count }} объектов</small>
         </div>
 
-        <div class="kpi-card" :class="summaryIndexCardClass(report.summary.index)">
-          <div class="kpi-top">
-            <small>Индекс по электричеству</small>
-            <Tag value="ориентир 100" :severity="indexSeverity(report.summary.index)" />
+        <template v-if="report.summary.assessed_count">
+          <div class="kpi-card" :class="summaryIndexCardClass(report.summary.index)">
+            <small class="network-kpi-label">Электричество к прогнозу</small>
+            <strong class="network-kpi-value">{{ electricityDeviationLabel(report.summary.index) }}</strong>
+            <div class="network-kpi-comparison">
+              <small>Факт {{ amount(report.summary.actual_kwh, 'кВт·ч') }}</small>
+              <small>Прогноз {{ amount(report.summary.expected_kwh, 'кВт·ч') }}</small>
+            </div>
+            <small v-if="report.summary.object_count > 1">Оценены {{ report.summary.assessed_count }} из {{ report.summary.object_count }} объектов</small>
           </div>
-          <strong>{{ report.summary.index == null ? '—' : number(report.summary.index) }}</strong>
-          <small>
-            Оценено {{ report.summary.assessed_count }} из {{ report.summary.object_count }}
-            <template v-if="resource !== 'EL'"> · всегда по кВт·ч</template>
-          </small>
-        </div>
-
-        <div class="kpi-card" :class="{ 'kpi-danger': report.summary.anomaly_count > 0 }">
-          <div class="kpi-top">
-            <small>Факт / ориентир э/э</small>
-            <Tag
-              v-if="report.summary.anomaly_count > 0"
-              :value="`${report.summary.anomaly_count} > 120`"
-              severity="danger"
-            />
+          <div class="kpi-card" :class="{ 'kpi-danger': report.summary.anomaly_count > 0 }">
+            <small class="network-kpi-label">Превышения по электричеству</small>
+            <strong class="network-kpi-value">{{ report.summary.anomaly_count }}</strong>
+            <small>Выше прогноза более чем на 20%</small>
+            <small v-if="report.summary.excess_cost_rub" class="network-kpi-cost">Перерасход · {{ money(report.summary.excess_cost_rub) }}</small>
+            <small v-if="report.summary.priced_anomaly_count < report.summary.anomaly_count">
+              Оценка в рублях для {{ report.summary.priced_anomaly_count }} из {{ report.summary.anomaly_count }}
+            </small>
           </div>
-          <strong class="kpi-pair">
-            {{ number(report.summary.actual_kwh) }}
-            <span>/ {{ amount(report.summary.expected_kwh, 'кВт·ч') }}</span>
-          </strong>
-          <small>
-            {{
-              report.summary.excess_cost_rub
-                ? `Превышение демо-ориентира: ${money(report.summary.excess_cost_rub)}`
-                : 'Превышений выше 120 нет'
-            }}
-          </small>
+        </template>
+        <div v-else class="kpi-card network-kpi-empty">
+          <small class="network-kpi-label">Электричество к прогнозу</small>
+          <strong class="network-kpi-value">{{ deviationError ? 'Оценка недоступна' : 'Пока нет прогноза' }}</strong>
+          <small v-if="!deviationError">Для сравнения нужна полная история за базовый год и пригодные данные за выбранный месяц.</small>
         </div>
       </div>
 
@@ -555,7 +551,7 @@ function trendTone(change) {
                 single-object
                 :level="report.level"
                 :region="branch?.region_id || ''"
-                :rows="report.rows"
+                :rows="mapObjects"
                 :unit="unit"
               />
             </article>
@@ -611,8 +607,8 @@ function trendTone(change) {
           </article>
 
           <aside class="network-problems panel">
-            <div class="toolbar">
-              <h2>Требуют внимания</h2>
+            <div class="toolbar network-problems-heading">
+              <h2>Превышения по электричеству</h2>
               <Tag v-if="problems.length" :value="String(visibleProblemList.length)" severity="danger" />
             </div>
             <p v-if="viewportFiltered" class="viewport-sync-note">
@@ -622,8 +618,10 @@ function trendTone(change) {
               <p class="muted">
                 {{
                   viewportFiltered && report.problems?.length
-                    ? `На видимом участке карты нет объектов с индексом ЭЭ выше 120 (всего в срезе: ${report.problems.length}).`
-                    : 'В этом срезе нет объектов с индексом ЭЭ выше 120.'
+                    ? `На видимом участке карты нет превышений более чем на 20% (всего в выборке: ${report.problems.length}).`
+                    : report.summary.assessed_count
+                      ? 'Среди оценённых объектов нет превышений более чем на 20%.'
+                      : 'Недостаточно данных для оценки объектов в выборке.'
                 }}
               </p>
               <button
@@ -640,13 +638,13 @@ function trendTone(change) {
                 <button type="button" class="problem-card-btn" @click="inspect(item)">
                   <div class="problem-top">
                     <span class="problem-title">{{ item.name }}</span>
-                    <Tag :value="number(item.index)" severity="danger" />
+                    <Tag :value="electricityDeviationLabel(item.index)" severity="danger" />
                   </div>
                   <div v-if="item.address" class="problem-address">{{ item.address }}</div>
                   <div class="problem-meta">
-                    <span>{{ amount(item.actual_kwh, 'кВт·ч') }} при ориентире {{ amount(item.expected_kwh, 'кВт·ч') }}</span>
+                    <span>{{ amount(item.actual_kwh, 'кВт·ч') }} при ожидаемых {{ amount(item.expected_kwh, 'кВт·ч') }}</span>
                     <strong v-if="item.excess_cost_rub" class="problem-cost">
-                      +{{ money(item.excess_cost_rub) }}
+                      Перерасход электричества · {{ money(item.excess_cost_rub) }}
                     </strong>
                   </div>
                   <span class="problem-cta">
@@ -688,7 +686,7 @@ function trendTone(change) {
                   </th>
                   <th scope="col" :aria-sort="ariaSortFor('index')">
                     <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'index' }" @click="toggleSort('index')">
-                      <span>Индекс ЭЭ</span>
+                      <span>Электричество <small>к ожидаемому</small></span>
                       <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('index') }}</span>
                     </button>
                   </th>
@@ -712,7 +710,7 @@ function trendTone(change) {
                   </th>
                   <th scope="col" :aria-sort="ariaSortFor('assessed_count')">
                     <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'assessed_count' }" @click="toggleSort('assessed_count')">
-                      <span>Оценено ЭЭ</span>
+                      <span>Объектов оценено</span>
                       <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('assessed_count') }}</span>
                     </button>
                   </th>
@@ -744,7 +742,7 @@ function trendTone(change) {
                   </td>
                   <td :class="{ 'col-sorted': sortKey === 'index' }">
                     <Tag
-                      :value="row.index == null ? '—' : number(row.index)"
+                      :value="row.index == null ? electricityDeviationStatus(row.deviationStatus) : electricityDeviationLabel(row.index)"
                       :severity="indexSeverity(row.index)"
                     />
                     <small v-if="row.anomaly_count">{{ row.anomaly_count }} с превышением</small>
@@ -804,8 +802,9 @@ function trendTone(change) {
             </div>
           </div>
           <p class="network-data-note">
-            Индекс 100 соответствует демо-ориентиру электричества по типу, площади и сезону. Отрицательная динамика к прошлому месяцу означает снижение относительного расхода.
-            Тип отопления и фактическая погода пока не учтены. Высокий индекс — повод проверить объект, а не доказательство неэффективности или обещание экономии.
+            Ожидаемый расход электричества рассчитан по истории объекта с учётом отопления, погоды и режима работы.
+            Для территории сравниваются суммы факта и ожидаемого расхода по оценённым объектам. Динамика в п. п. учитывает объекты с оценкой за оба месяца.
+            Денежная оценка для превышений более чем на 20% равна объёму сверх ожидаемого, умноженному на среднюю цену кВт·ч за месяц.
           </p>
         </article>
       </template>
@@ -822,7 +821,7 @@ function trendTone(change) {
         <div class="drawer-meta-bar">
           <Tag
             v-if="inspection.row?.index != null"
-            :value="`Индекс ЭЭ: ${number(inspection.row.index)}`"
+            :value="`Электричество ${electricityDeviationLabel(inspection.row.index)} к ожидаемому`"
             :severity="indexSeverity(inspection.row.index)"
           />
           <Tag
@@ -956,21 +955,29 @@ function trendTone(change) {
 }
 .network-kpi-grid {
   margin: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.network-kpi-grid .kpi-card small {
+  display: block;
 }
-.kpi-top small {
+.network-kpi-label {
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 650;
 }
-.kpi-pair span {
-  font-size: 0.68em;
-  font-weight: 500;
-  color: var(--muted);
+.network-kpi-value {
+  font-size: clamp(20px, 1.8vw, 26px);
+  overflow-wrap: normal;
+  margin-bottom: 4px;
+}
+.network-kpi-comparison {
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.network-kpi-cost {
+  margin-top: 6px;
+}
+.network-kpi-empty {
+  grid-column: span 2;
 }
 .network-body {
   display: grid;
@@ -990,6 +997,14 @@ function trendTone(change) {
 .network-problems h2,
 .network-ranking-heading h2 {
   margin: 0;
+}
+.network-problems-heading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.network-problems-heading h2 {
+  font-size: 19px;
+  line-height: 1.25;
 }
 .index-basis-note {
   padding: 3px 9px;
@@ -1314,9 +1329,20 @@ function trendTone(change) {
   gap: 8px;
 }
 @media (max-width: 1080px) {
+  .network-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .network-body,
   .network-facility-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .network-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .network-kpi-empty {
+    grid-column: auto;
   }
 }
 @media (max-width: 600px) {

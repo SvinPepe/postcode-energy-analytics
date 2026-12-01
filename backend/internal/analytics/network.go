@@ -120,7 +120,9 @@ func (t *networkTotals) add(f networkFacility, month, previousMonth time.Month) 
 		t.cost = t.cost.Add(f.cost.Decimal)
 	}
 	expected := f.area.Mul(ElectricityProfile(f.Kind, month))
-	if !expected.IsPositive() || !f.electricity.Valid {
+	// Zero remains a measured quantity above, but neither an unconfirmed zero
+	// nor a confirmed shutdown is an efficiency score or a comparable month.
+	if !expected.IsPositive() || !f.electricity.Valid || !f.electricity.Decimal.IsPositive() {
 		return
 	}
 	actual := f.electricity.Decimal
@@ -135,7 +137,7 @@ func (t *networkTotals) add(f networkFacility, month, previousMonth time.Month) 
 			t.excessCost = t.excessCost.Add(excess)
 		}
 	}
-	if f.previous.Valid {
+	if f.previous.Valid && f.previous.Decimal.IsPositive() {
 		t.Comparable++
 		t.pairedActual = t.pairedActual.Add(actual)
 		t.pairedExpected = t.pairedExpected.Add(expected)

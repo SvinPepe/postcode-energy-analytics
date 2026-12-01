@@ -134,4 +134,21 @@ func TestOverviewLiveRanking(t *testing.T) {
 	if _, err := service.Overview(ctx, scope, query); err != metering.ErrInvalid {
 		t.Fatal("duplicate resource accepted")
 	}
+	// Preserve a real measured zero, but never expose it as perfect efficiency.
+	exec("INSERT INTO meters VALUES('b-el','b','EL','kWh'); INSERT INTO readings VALUES('b-el','2026-09-30',1000),('b-el','2026-10-31',1000)")
+	tx, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metering.RefreshAll(ctx, tx); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	got = read([]string{"b"}, OverviewQuery{Period: "2026-10", Resources: []string{"EL"}})
+	if len(got.Rows) != 1 || got.Rows[0].EfficiencyIndex != nil || got.Rows[0].Metrics[0].Quantity == nil || *got.Rows[0].Metrics[0].Quantity != "0" {
+		t.Fatalf("zero measurement was lost or ranked as efficient: %+v", got)
+	}
 }
