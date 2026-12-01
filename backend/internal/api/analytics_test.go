@@ -145,3 +145,87 @@ func TestOverviewAuthenticatedScopeAndSelection(t *testing.T) {
 		t.Fatal("omitted selection should retain the catalog default")
 	}
 }
+
+type reportOverviewStub struct {
+	result analytics.Overview
+}
+
+func (s reportOverviewStub) Overview(_ context.Context, scope []string, query analytics.OverviewQuery) (analytics.Overview, error) {
+	if query.Period == "" {
+		return analytics.Overview{}, metering.ErrInvalid
+	}
+	out := s.result
+	out.Period = query.Period
+	out.RegionID = query.RegionID
+	allowed := map[string]bool{}
+	for _, id := range scope {
+		allowed[id] = true
+	}
+	filtered := make([]analytics.OverviewRow, 0, len(s.result.Rows))
+	for _, row := range s.result.Rows {
+		if allowed[row.ID] && (query.RegionID == "" || row.Region == query.RegionID) {
+			filtered = append(filtered, row)
+		}
+	}
+	out.Rows = filtered
+	return out, nil
+}
+
+func TestReport261Endpoint(t *testing.T) {
+	qty := "28"
+	cost := "1693.44"
+	overview := analytics.Overview{
+		Resources: []registry.Resource{{ID: "water", Name: "Питьевая вода", Unit: "m3", UnitLabel: "м³"}},
+		Rows: []analytics.OverviewRow{
+			{
+				Branch: registry.Branch{ID: "branch-b", Name: "ОПС Б", Region: "77", Area: "120"},
+				Metrics: []analytics.ResourceMetric{
+					{ResourceID: "water", Unit: "m3", Quantity: &qty, Cost: &cost, CostStatus: "complete", Status: "check_consumption"},
+				},
+			},
+			{
+				Branch: registry.Branch{ID: "branch-foreign", Name: "ОПС Чужое", Region: "47", Area: "100"},
+			},
+		},
+	}
+	server := Server{
+		Auth: fakeAuth{"manager-token": "manager"},
+		Registry: &fakeRegistry{actors: map[string]registry.Actor{
+			"manager": {UserID: "manager", Role: "regional_manager", BranchIDs: []string{"branch-b"}},
+		}},
+		Overview: reportOverviewStub{result: overview},
+	}
+	mux := http.NewServeMux()
+	server.Routes(mux)
+
+	call := func(path, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+
+	if got := call("/api/v1/analytics/report-261fz?period=2026-10", ""); got.Code != 401 {
+		t.Fatalf("unauthenticated status = %d, want 401", got.Code)
+	}
+	if got := call("/api/v1/analytics/report-261fz?period=2026-10&format=pdf", "manager-token"); got.Code != 400 {
+		t.Fatalf("bad format status = %d, want 400", got.Code)
+	}
+	if got := call("/api/v1/analytics/report-261fz?period=2026-10&section=bad", "manager-token"); got.Code != 400 {
+		t.Fatalf("bad section status = %d, want 400", got.Code)
+	}
+	if got := call("/api/v1/analytics/report-261fz?period=2026-10&format=xlsx", "manager-token"); got.Code != 200 || got.Header().Get("Content-Type") != metering.ExcelMediaType {
+		t.Fatalf("xlsx status=%d type=%s body=%s", got.Code, got.Header().Get("Content-Type"), got.Body.String())
+	}
+	gotCSV := call("/api/v1/analytics/report-261fz?period=2026-10&format=csv&section=consumption", "manager-token")
+	if gotCSV.Code != 200 || gotCSV.Header().Get("Content-Type") != metering.CSVMediaType {
+		t.Fatalf("csv status=%d type=%s", gotCSV.Code, gotCSV.Header().Get("Content-Type"))
+	}
+	body := gotCSV.Body.String()
+	if !strings.Contains(body, "ОПС Б") || strings.Contains(body, "ОПС Чужое") {
+		t.Fatalf("unexpected scoped csv body: %s", body)
+	}
+}

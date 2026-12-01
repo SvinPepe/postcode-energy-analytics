@@ -49,7 +49,102 @@ func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
 		}
 		return s.Overview.Overview(ctx, actor.BranchIDs, query)
 	}))
+	mux.HandleFunc("GET "+root+"/analytics/report-261fz", s.exportReport261)
 	mux.HandleFunc("POST "+root+"/branches/{branch}/alerts/recommendation", s.protect(registry.Explain, s.recommendation))
+}
+
+func (s Server) exportReport261(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.authorize(w, r, registry.Read, 2<<20)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	period := q.Get("period")
+	regionID := q.Get("region_id")
+	section := q.Get("section")
+	format := q.Get("format")
+	if format == "" {
+		format = "xlsx"
+	}
+	if format != "xlsx" && format != "csv" {
+		failure(w, metering.ErrInvalid)
+		return
+	}
+	if section != "" && section != "all" && section != "summary" && section != "consumption" && section != "works" {
+		failure(w, metering.ErrInvalid)
+		return
+	}
+	if s.Overview == nil {
+		failure(w, HTTPError{http.StatusServiceUnavailable, "Сервис аналитики недоступен"})
+		return
+	}
+	ctx := analytics.WithBranches(r.Context(), actor.BranchIDs)
+	overview, err := s.Overview.Overview(ctx, actor.BranchIDs, analytics.OverviewQuery{
+		Period:   period,
+		RegionID: regionID,
+	})
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	var reportWorks []analytics.Report261Work
+	if s.Works != nil {
+		works, err := s.Works.ListBranches(ctx, actor.BranchIDs)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		reportWorks = make([]analytics.Report261Work, 0, len(works))
+		for _, work := range works {
+			item := analytics.Report261Work{
+				ID:             work.ID,
+				BranchID:       work.BranchID,
+				Title:          work.Title,
+				Status:         work.Status,
+				Result:         work.Result,
+				ResourceID:     work.Basis.ResourceID,
+				Period:         work.Basis.Period,
+				Recommendation: work.Basis.Recommendation,
+			}
+			if work.WorkType != nil {
+				item.WorkType = *work.WorkType
+			}
+			if work.DueDate != nil {
+				item.DueDate = *work.DueDate
+			}
+			if work.CompletedOn != nil {
+				item.CompletedOn = *work.CompletedOn
+			}
+			if work.Basis.Priority != nil {
+				item.Priority = *work.Basis.Priority
+			}
+			if work.Basis.Effect != nil {
+				item.EffectRub = work.Basis.Effect.Amount
+			}
+			reportWorks = append(reportWorks, item)
+		}
+	}
+	workTypes := map[string]string{}
+	if s.Registry != nil {
+		if catalog, err := s.Registry.Catalog(ctx); err == nil {
+			for _, wt := range catalog.WorkTypes {
+				workTypes[wt.ID] = wt.Name
+			}
+		}
+	}
+	data, media, err := analytics.ExportReport261(overview, reportWorks, workTypes, section, format)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	suffix := ""
+	if format == "csv" && (section == "works" || section == "summary") {
+		suffix = "-" + section
+	}
+	w.Header().Set("Content-Type", media)
+	w.Header().Set("Content-Disposition", `attachment; filename="report-261fz-`+overview.Period+suffix+`.`+format+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }
 
 func (s Server) recommendation(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
