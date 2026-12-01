@@ -76,3 +76,14 @@ test('clusterByGrid uses weightedIndex when no object exceeds 120 and splits whe
   assert.equal(split.length, 2)
   assert.ok(split.every((p) => !p.isCluster && p.shifted))
 })
+
+test('clusterByGrid keeps the cluster and its bounds at the antimeridian', () => {
+  const points = [
+    { id: 'east', latitude: 66, longitude: 179.5 },
+    { id: 'west', latitude: 67, longitude: -179.5 },
+  ]
+  const [cluster] = clusterByGrid(points, (lat, lon) => ({ x: unwrapLongitude(lon), y: lat }), 64)
+  assert.equal(cluster.count, 2)
+  assert.equal(cluster.lon, 180)
+  assert.deepEqual(cluster.bounds, [[66, 179.5], [67, 180.5]])
+})
