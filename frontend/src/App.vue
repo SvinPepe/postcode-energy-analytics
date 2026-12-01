@@ -78,6 +78,8 @@ const assistantVisible = ref(false)
 const assistantBusy = ref(false)
 const assistantPage = ref({})
 const meteringRequest = ref(null)
+const analyticsRequest = ref(null)
+const registryAnalysisContext = ref({})
 watch(section, () => { assistantPage.value = {} }, {flush:'sync'})
 const assistantContext = computed(() => ({section:section.value, ...assistantPage.value}))
 function setAssistantContext(context) { assistantPage.value = context }
@@ -159,6 +161,7 @@ async function refreshDirectory(nextCatalog) {
   updateDirectory(list, current)
 }
 function openRegistryCard(id) {
+  registryAnalysisContext.value = { ...assistantPage.value }
   if (id) selected.value = id
   registryBranch.value = id
   section.value = 'Реестр'
@@ -168,6 +171,14 @@ function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
   if (branchId) selected.value = branchId
   if (name === 'Учёт') meteringRequest.value = sourceContext ? { ...sourceContext } : null
+  if (name === analyticsSection) {
+    const context = sourceContext || assistantPage.value
+    analyticsRequest.value = branchId ? {
+      branch_id: branchId,
+      resource_id: context.resource_id || registryAnalysisContext.value.resource_id || 'EL',
+      period: context.period || registryAnalysisContext.value.period || '2026-10',
+    } : null
+  }
   if (name === worksSection && branchId) operationsRequest.value = { branch_id: branchId }
   section.value = name
   mobileNavOpen.value = false
@@ -211,6 +222,8 @@ async function enter() {
   }
 }
 function logout() {
+  analyticsRequest.value = null
+  registryAnalysisContext.value = {}
   // Capture authorization before clearing the browser session. A failed network
   // cleanup must not prevent a local logout.
   if (sessionStorage.getItem('energy.token')) {
@@ -508,6 +521,8 @@ onUnmounted(() => {
       </div>
       <Analytics
         v-else-if="section === analyticsSection"
+        :key="JSON.stringify(analyticsRequest)"
+        :initial-context="analyticsRequest"
         :branches="branches"
         :catalog="catalog"
         :scope-id="account.user_id"
@@ -534,8 +549,10 @@ onUnmounted(() => {
         :can-administer="account.can_administer"
         :role="account.role"
         :show-work-link="!worksInMenu"
+        :show-analytics-link="availableSections.includes(analyticsSection)"
         @open="(id) => openSection('Учёт', id)"
         @open-works="openBranchWorks"
+        @analytics="(id) => openSection(analyticsSection, id)"
         @select-branch="(id) => { if (id) selected = id }"
       />
     </main>
