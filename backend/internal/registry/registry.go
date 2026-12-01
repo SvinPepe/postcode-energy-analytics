@@ -217,6 +217,7 @@ const (
 	Perform    Action = "perform_work"
 	PlanWork   Action = "plan_work"
 	PhotoWrite Action = "photo_write"
+	EditFields Action = "edit_fields"
 	ResetDemo  Action = "reset_demo"
 	Administer Action = "administer"
 )
@@ -238,7 +239,7 @@ func (a Actor) Allows(action Action, branch string) bool {
 		return a.Role == "operations" || a.Role == "branch_manager"
 	case PlanWork:
 		return a.Role == "operations" || a.Role == "admin" || a.Role == "branch_manager" || a.Role == "city_manager"
-	case PhotoWrite:
+	case PhotoWrite, EditFields:
 		return a.Role == "admin" || a.Role == "branch_manager" || a.Role == "employee"
 	case ResetDemo, Administer:
 		// An archive admin is scoped to listed branches and cannot see А and Б.
