@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { base, call, tokens } from './smoke-client.mjs'
 
-assert.ok(/^http:\/\/(127\.0\.0\.1|localhost):18082\/api\/v1$/.test(base), 'run custom-field mutations only on the isolated local 18082 project')
+const endpoint = new URL(base)
+assert.ok(
+  endpoint.protocol === 'http:' &&
+    ['127.0.0.1', 'localhost'].includes(endpoint.hostname) &&
+    Boolean(endpoint.port) &&
+    endpoint.port !== '8080' &&
+    endpoint.pathname === '/api/v1',
+  'run custom-field mutations only on an isolated local API_URL (127.0.0.1/localhost with a non-8080 port)',
+)
 for (const as of ['admin', 'employee', 'head', 'manager']) tokens[as] = (await call('login', { body: { login: as, password: process.env.DEMO_PASSWORD || 'PostCode-demo1!' } })).data.token
 const stateFile = new URL('../.local/custom-fields-smoke.json', import.meta.url)
 const branch = 'branch-b'

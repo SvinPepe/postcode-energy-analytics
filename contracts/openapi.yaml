@@ -2107,9 +2107,12 @@ components:
         field_id:
           type: string
           minLength: 1
+          maxLength: 128
+          pattern: "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$"
         label:
           type: string
           minLength: 1
+          maxLength: 160
         value_type:
           type: string
           enum:

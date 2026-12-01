@@ -22,21 +22,30 @@ const visibleFields = computed(() => showEmpty.value || !filled.value
   : fields.value.filter(field => field.value !== null || field.field_id === editing.value))
 watch(
   [() => props.branch, () => props.definitions],
-  async ([branch], _, onCleanup) => {
+  async ([branch], [prevBranch] = [], onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
-    fields.value = []
-    editing.value = ''
-    error.value = ''
-    status.value = ''
-    showEmpty.value = false
+    const branchChanged = branch !== prevBranch
+    if (branchChanged) {
+      fields.value = []
+      editing.value = ''
+      draft.value = null
+      error.value = ''
+      status.value = ''
+      showEmpty.value = false
+    }
     if (!branch) return
-    loading.value = true
+    loading.value = branchChanged || !fields.value.length
     try {
-      fields.value = await api(branchPath(branch) + '/custom-fields', {
+      const loaded = await api(branchPath(branch) + '/custom-fields', {
         signal: controller.signal,
       })
-      expanded.value = fields.value.some((f) => f.value !== null)
+      fields.value = loaded
+      if (branchChanged) {
+        expanded.value = loaded.some((f) => f.value !== null)
+      } else if (editing.value && !loaded.some((f) => f.field_id === editing.value)) {
+        editing.value = ''
+      }
     } catch (e) {
       if (!controller.signal.aborted) {
         error.value = e.message

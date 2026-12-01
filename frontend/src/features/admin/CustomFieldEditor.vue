@@ -86,6 +86,8 @@ async function save() {
           >Код для импорта<input
             v-model.trim="draft.id"
             :readonly="!!editing"
+            :pattern="editing ? undefined : '[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}'"
+            title="Латинские буквы, цифры, _, - и . (первый символ — не точка)"
             maxlength="128"
             required
             spellcheck="false"
@@ -109,6 +111,10 @@ async function save() {
       <p v-if="editing" class="muted">
         Тип существующего параметра сохраняется вместе с его значениями.
         Название можно изменить.
+      </p>
+      <p v-else class="muted">
+        Код: латинские буквы, цифры, <code>_</code>, <code>-</code> и
+        <code>.</code> (первый символ — не точка).
       </p>
       <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
       <p v-if="status" role="status" class="notice">{{ status }}</p>
