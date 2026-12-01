@@ -18,7 +18,7 @@ func searchAssistantBranches(rows []registry.Branch, query string) []registry.Br
 		return result
 	}
 	for _, row := range rows {
-		text := strings.ToLower(row.Name + " " + row.ID)
+		text := strings.ToLower(row.Name + " " + row.ID + " " + row.Address)
 		matches := true
 		for _, word := range words {
 			if !strings.Contains(text, word) {

@@ -7,7 +7,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import AppIcon from '../../components/AppIcon.vue'
 import BranchAnalytics from '../analytics/BranchAnalytics.vue'
-import { api, money, number, resourceTitle, shiftPeriod } from '../../api'
+import { api, money, number, resourceTitle, shiftPeriod, unitLabel } from '../../api'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
 import NetworkMap from './NetworkMap.vue'
 import { indexSeverity, indexTone, kinds } from './networkMetrics'
@@ -44,12 +44,13 @@ const resources = computed(() => props.catalog?.resources || [])
 const resourceOptions = computed(() =>
   resources.value.map((item) => ({
     ...item,
-    optionLabel: `${resourceTitle(item.resource_id)} · ${item.unit_label || item.unit}`,
+    optionLabel: `${resourceTitle(item.resource_id)} · ${unitLabel(item.unit_label || item.unit, item.resource_id)}`,
   })),
 )
-const unit = computed(
-  () => resources.value.find((item) => item.resource_id === resource.value)?.unit_label || report.value?.unit || '',
-)
+const unit = computed(() => {
+  const item = resources.value.find((entry) => entry.resource_id === resource.value)
+  return unitLabel(item?.unit_label || item?.unit || report.value?.unit, resource.value)
+})
 const activeResourceName = computed(() => resourceTitle(resource.value))
 const regionName = computed(
   () => report.value?.regions.find((area) => area.id === region.value)?.name || props.branch?.region_name || '',

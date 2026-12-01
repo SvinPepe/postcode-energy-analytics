@@ -144,9 +144,36 @@ const resourceNames = {
 
 export const resourceTitle = (id) => resourceNames[id] || id || 'Ресурс'
 
+const unitNames = {
+  kWh: 'кВт·ч',
+  kwh: 'кВт·ч',
+  m3: 'м³',
+  M3: 'м³',
+  Gcal: 'Гкал',
+  gcal: 'Гкал',
+}
+
+const resourceUnits = {
+  EL: 'кВт·ч',
+  water: 'м³',
+  HEAT: 'Гкал',
+  GAS: 'м³',
+}
+
+export const unitLabel = (unit, resourceId) => {
+  if (!unit) return resourceUnits[resourceId] || ''
+  return unitNames[unit] || unit
+}
+
 // Names from the server catalog replace the built-in fallbacks above.
 export function setCatalog(catalog) {
-  for (const r of catalog?.resources || []) resourceNames[r.resource_id] = r.name
+  for (const r of catalog?.resources || []) {
+    resourceNames[r.resource_id] = r.name
+    if (r.unit_label) {
+      resourceUnits[r.resource_id] = r.unit_label
+      if (r.unit) unitNames[r.unit] = r.unit_label
+    }
+  }
 }
 
 /** Formats a numeric value in Russian locale with up to maxDigits fractional digits (default 2). */
@@ -157,10 +184,12 @@ export const number = (value, maxDigits = 2) =>
         Number(value),
       )
 
-/** Rounds long decimal literals (>=3 fractional digits) embedded in backend prose to 2 decimals. */
+/** Rounds long decimal literals (>=3 fractional digits) embedded in backend prose and localizes canonical unit codes. */
 export const formatTextNumbers = (text) =>
   typeof text === 'string'
-    ? text.replace(/\b\d+\.\d{3,}\b/g, (match) => number(match, 2))
+    ? text
+        .replace(/\b\d+\.\d{3,}\b/g, (match) => number(match, 2))
+        .replace(/(?<![\p{L}\p{N}_])(kWh|kwh|Gcal|m3)(?![\p{L}\p{N}_])/gu, (unit) => unitLabel(unit))
     : text
 
 export const money = (value) =>

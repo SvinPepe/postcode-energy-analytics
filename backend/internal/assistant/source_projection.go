@@ -18,7 +18,7 @@ func providerSource(src Source) ([]byte, error) {
 	}
 	if src.ID == "branches" {
 		rows, _ := data.([]any)
-		src.Data = map[string]any{"items": projectRows(rows, 30, []string{"branch_id", "name", "region_id", "type_name"}), "total": len(rows), "truncated": len(rows) > 30, "hint": "Если нужного объекта нет в списке, вызови branches с search по части названия или коду. Не выбирай первый объект вместо названного пользователем."}
+		src.Data = map[string]any{"items": projectRows(rows, 30, []string{"branch_id", "name", "region_id", "type_name", "address"}), "total": len(rows), "truncated": len(rows) > 30, "hint": "Если нужного объекта нет в списке, вызови branches с search по части названия, адресу или коду. Не выбирай первый объект вместо названного пользователем."}
 	} else {
 		src.Data = projectNetwork(data)
 	}

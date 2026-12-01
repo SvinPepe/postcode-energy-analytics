@@ -13,7 +13,7 @@ import Tabs from "primevue/tabs";
 import Tag from "primevue/tag";
 import Textarea from "primevue/textarea";
 import { useToast } from "primevue/usetoast";
-import { api, branchPath, number } from "../../api";
+import { api, branchPath, formatTextNumbers, number, unitLabel } from "../../api";
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from "../../tableUtils";
 
 const props = defineProps([
@@ -734,21 +734,29 @@ onUnmounted(() =>
 
         <TabPanel value="calendar" class="ops-tab-panel">
           <div class="calendar-toolbar">
-            <Button
-              label="← Предыдущий"
-              severity="secondary"
-              outlined
-              size="small"
-              @click="moveMonth(-1)"
-            />
-            <label class="calendar-month">Месяц<input type="month" v-model="month" /></label>
-            <Button
-              label="Следующий →"
-              severity="secondary"
-              outlined
-              size="small"
-              @click="moveMonth(1)"
-            />
+            <label class="calendar-month">Месяц
+              <div class="calendar-month-stepper">
+                <Button
+                  type="button"
+                  label="←"
+                  severity="secondary"
+                  outlined
+                  size="small"
+                  aria-label="Предыдущий месяц"
+                  @click="moveMonth(-1)"
+                />
+                <input type="month" v-model="month" aria-label="Месяц календаря" />
+                <Button
+                  type="button"
+                  label="→"
+                  severity="secondary"
+                  outlined
+                  size="small"
+                  aria-label="Следующий месяц"
+                  @click="moveMonth(1)"
+                />
+              </div>
+            </label>
           </div>
           <div class="calendar-grid" aria-label="Календарь сроков">
             <span
@@ -963,7 +971,7 @@ onUnmounted(() =>
       </div>
 
       <p v-if="selected.original_basis?.recommendation" class="work-rec">
-        {{ selected.original_basis.recommendation }}
+        {{ formatTextNumbers(selected.original_basis.recommendation) }}
       </p>
 
       <div v-if="selected.current_calculation_ref?.resource_id" class="basis-compare">
@@ -971,7 +979,7 @@ onUnmounted(() =>
           <small>Основание при запросе ({{ selected.original_basis?.period }})</small>
           <strong>
             {{ number(selected.original_basis.actual_quantity) }}
-            {{ selected.original_basis.unit }}
+            {{ unitLabel(selected.original_basis.unit, selected.current_calculation_ref?.resource_id) }}
           </strong>
         </div>
         <div class="basis-box">
@@ -980,7 +988,7 @@ onUnmounted(() =>
             {{
               current[selected.work_id]?.unavailable
                 ? "Расчёт недоступен"
-                : `${number(current[selected.work_id]?.quantity)} ${current[selected.work_id]?.unit || ""}`
+                : `${number(current[selected.work_id]?.quantity)} ${unitLabel(current[selected.work_id]?.unit, selected.current_calculation_ref?.resource_id)}`
             }}
           </strong>
         </div>
@@ -1425,11 +1433,29 @@ onUnmounted(() =>
 .calendar-toolbar {
   display: flex;
   align-items: end;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
 }
 .calendar-month {
+  margin: 0;
+  min-width: 0;
+  width: min(100%, 280px);
+}
+.calendar-month-stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.calendar-month-stepper input {
+  min-width: 0;
+  width: 100%;
+}
+.calendar-month-stepper :deep(.p-button) {
+  min-width: 36px;
+  height: 40px;
+  padding: 0 10px;
   margin: 0;
 }
 .calendar-grid {

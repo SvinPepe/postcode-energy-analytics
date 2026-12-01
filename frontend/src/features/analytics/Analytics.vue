@@ -6,7 +6,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { api, money, number, shiftPeriod } from '../../api'
+import { api, money, number, shiftPeriod, unitLabel } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
 import { indexSeverity } from '../network/networkMetrics'
@@ -317,7 +317,7 @@ function missing(item) {
   return 'Нет данных'
 }
 function unit(resource) {
-  return `${resource.unit_label || resource.unit}${mode.value === 'per_m2' ? '/м²' : mode.value === 'per_visitor' ? '/пос.' : ''}`
+  return `${unitLabel(resource.unit_label || resource.unit, resource.resource_id)}${mode.value === 'per_m2' ? '/м²' : mode.value === 'per_visitor' ? '/пос.' : ''}`
 }
 
 function formatMetric(item) {

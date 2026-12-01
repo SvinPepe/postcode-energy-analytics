@@ -56,8 +56,12 @@ func TestAssistantPageTerritoryNarrowsServerScope(t *testing.T) {
 }
 
 func TestAssistantBranchSearchUsesNameAndCode(t *testing.T) {
-	rows := []registry.Branch{{ID: "NET-66-EKB-SORT-01", Name: "Сортировочный центр Екатеринбург №01"}, {ID: "NET-66-EKB-SORT-02", Name: "Сортировочный центр Екатеринбург №02"}, {ID: "NET-66-NTG-SORT-01", Name: "Сортировочный центр Нижний Тагил №01"}}
-	for _, q := range []string{"Екатеринбург №01", "NET-66-EKB-SORT-01", "центр екатеринбург 01"} {
+	rows := []registry.Branch{
+		{ID: "NET-66-EKB-SORT-01", Name: "Сортировочный центр Екатеринбург №01", Address: "Екатеринбург, демонстрационный адрес 19"},
+		{ID: "NET-66-EKB-SORT-02", Name: "Сортировочный центр Екатеринбург №02", Address: "Екатеринбург, демонстрационный адрес 20"},
+		{ID: "NET-66-NTG-SORT-01", Name: "Сортировочный центр Нижний Тагил №01", Address: "Нижний Тагил, демонстрационный адрес 19"},
+	}
+	for _, q := range []string{"Екатеринбург №01", "NET-66-EKB-SORT-01", "центр екатеринбург 01", "екатеринбург адрес 19"} {
 		found := searchAssistantBranches(rows, q)
 		if len(found) != 1 || found[0].ID != rows[0].ID {
 			t.Fatalf("%q: %+v", q, found)

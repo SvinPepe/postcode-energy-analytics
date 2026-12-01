@@ -169,6 +169,7 @@ function openRegistryCard(id) {
 }
 function openSection(name, branchId, sourceContext) {
   if (!availableSections.value.includes(name)) return
+  if (name === 'Реестр' && !branchId) registryBranch.value = ''
   if (branchId) selected.value = branchId
   if (name === 'Учёт') meteringRequest.value = sourceContext ? { ...sourceContext } : null
   if (name === analyticsSection) {
@@ -545,7 +546,8 @@ onUnmounted(() => {
         :scope-id="account.user_id"
         @draft-used="plannedDraft = null"
         :catalog="catalog"
-        :initial-branch="registryBranch"
+        :initial-branch="registryBranch || selected"
+        :mobile-direct="Boolean(registryBranch)"
         :can-administer="account.can_administer"
         :role="account.role"
         :show-work-link="!worksInMenu"
