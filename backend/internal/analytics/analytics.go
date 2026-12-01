@@ -99,7 +99,7 @@ func AlertID(k metering.Key) string {
 	return k.BranchID + "." + k.ResourceID + "." + k.Period
 }
 
-const insufficientData = "Недостаточно данных для сравнения: нет пригодной истории расхода и группы похожих отделений за период."
+const insufficientData = "Недостаточно данных для сравнения: нет пригодной истории расхода и группы похожих объектов за период."
 
 func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	usage, err := s.Usage.Calculation(ctx, k)
@@ -150,7 +150,7 @@ func (s Service) Alerts(ctx context.Context, k metering.Key) ([]Alert, error) {
 	if actual.IsZero() && !branchCtx.ZeroConfirmed && isSuspiciousZero(k, bench) {
 		a.Queue = "clarify_data"
 		a.ReasonCode = "suspicious_zero"
-		a.Recommendation = "Зафиксирован нулевой расход при ненулевой истории или ожидаемом потреблении. Сверьте показание счётчика на объекте либо подтвердите простой отделения."
+		a.Recommendation = "Зафиксирован нулевой расход при ненулевой истории или ожидаемом потреблении. Сверьте показание счётчика на объекте либо подтвердите простой объекта."
 		if limitations != "" {
 			a.Recommendation += " " + limitations
 		}

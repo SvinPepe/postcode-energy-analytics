@@ -39,7 +39,7 @@ func (c DBContext) BranchContext(ctx context.Context, current metering.Calculati
 			out.Notes = append(out.Notes, BranchContextNote{
 				Kind:   "confirmed_zero",
 				Period: current.Period,
-				Title:  "Нулевой расход подтверждён ОПС",
+				Title:  "Нулевой расход подтверждён сотрудником объекта",
 				Detail: note,
 				Date:   resolvedDate,
 			})
@@ -47,7 +47,7 @@ func (c DBContext) BranchContext(ctx context.Context, current metering.Calculati
 			out.Notes = append(out.Notes, BranchContextNote{
 				Kind:   "confirmed_context",
 				Period: current.Period,
-				Title:  "Пояснение ОПС по режиму работы",
+				Title:  "Пояснение сотрудника объекта по режиму работы",
 				Detail: note,
 				Date:   resolvedDate,
 			})

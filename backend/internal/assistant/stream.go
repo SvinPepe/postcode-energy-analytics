@@ -126,7 +126,7 @@ func (c Client) Stream(ctx context.Context, messages []Message, emit func(Event)
 }
 func ReadTools() []any {
 	result := []any{}
-	for _, t := range []struct{ name, description string }{{"calculation", "Расход, показания и тарифы выбранного отделения, ресурса и месяца"}, {"alerts", "Отклонения, основания и ограничения выбранного отделения"}, {"works", "Работы и сроки выбранного отделения"}} {
+	for _, t := range []struct{ name, description string }{{"calculation", "Расход, показания и тарифы выбранного объекта, ресурса и месяца"}, {"alerts", "Отклонения, основания и ограничения выбранного объекта"}, {"works", "Работы и сроки выбранного объекта"}} {
 		result = append(result, map[string]any{"type": "function", "function": map[string]any{"name": t.name, "description": t.description, "parameters": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}})
 	}
 	return result

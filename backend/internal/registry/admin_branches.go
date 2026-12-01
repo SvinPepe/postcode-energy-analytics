@@ -210,7 +210,7 @@ func saveBranchDetails(ctx context.Context, tx *sql.Tx, id string, input BranchI
  equipment_type=excluded.equipment_type,label=excluded.label,active=excluded.active
  WHERE equipment.branch_id=excluded.branch_id RETURNING equipment_id`, item.ID, id, item.TypeID, strings.TrimSpace(item.Label), *item.Active).Scan(&saved)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: код оборудования уже используется в другом ОПС", ErrConflict)
+			return fmt.Errorf("%w: код оборудования уже используется на другом объекте", ErrConflict)
 		}
 		if err != nil {
 			return adminWriteError(err)

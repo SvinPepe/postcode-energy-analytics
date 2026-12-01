@@ -202,7 +202,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 					rows = append(rows, map[string]any{"work_id": w.ID, "work_type": w.WorkType, "status": w.Status, "due_date": w.DueDate})
 				}
 			}
-			src.Data = map[string]any{"branch_id": k.BranchID, "counts": counts, "total": len(values), "items": rows, "truncated": len(values) > len(rows), "scope": "Все работы указанного отделения; фильтр месяца применяется к расходу"}
+			src.Data = map[string]any{"branch_id": k.BranchID, "counts": counts, "total": len(values), "items": rows, "truncated": len(values) > len(rows), "scope": "Все работы указанного объекта; фильтр месяца применяется к расходу"}
 			src.Display = display
 		default:
 			return src, metering.ErrInvalid
@@ -212,7 +212,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	}
 	broker := func(ctx context.Context, name string) (assistant.Source, error) { return read(ctx, name, k) }
 	if err := check(ctx); err != nil {
-		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
+		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список объектов."}
 	}
 	sessionHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 	encoded, _ := json.Marshal([]any{k, p.Model, initialPermissions, fmt.Sprintf("%x", sessionHash), revision})
@@ -288,7 +288,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			if args.Search != "" {
 				list = searchAssistantBranches(list, args.Search)
 			}
-			return assistant.Source{ID: name, Title: "Доступные отделения", Data: list}, err
+			return assistant.Source{ID: name, Title: "Доступные объекты", Data: list}, err
 		case "network":
 			ids := actor.BranchIDs
 			if namedChat {
@@ -334,7 +334,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 				return assistant.Source{}, err
 			}
 			cards, err := s.networkAlerts(analytics.WithBranches(toolCtx, ids), networkActor, selectedKey)
-			return assistant.Source{ID: name, Title: "Проверка доступных отделений", Data: map[string]any{"usage": usage, "alerts": cards}}, err
+			return assistant.Source{ID: name, Title: "Проверка доступных объектов", Data: map[string]any{"usage": usage, "alerts": cards}}, err
 		case "calculation", "alerts", "works":
 			if namedChat && p.Context.filtered() && len(pageIDs) == 0 && args.BranchID == "" {
 				return assistant.Source{ID: "branches", Title: "В выбранной области нет доступных объектов", Data: []registry.Branch{}}, nil
@@ -350,7 +350,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	}
 	page := map[string]any{"branch_id": k.BranchID, "resource_id": k.ResourceID, "period": k.Period}
 	if namedChat {
-		page = map[string]any{"section": p.Context.Section, "branch_id": p.Context.BranchID, "resource_id": p.Context.ResourceID, "period": k.Period, "empty_branch_means": "все доступные отделения", "empty_resource_means": "все ресурсы"}
+		page = map[string]any{"section": p.Context.Section, "branch_id": p.Context.BranchID, "resource_id": p.Context.ResourceID, "period": k.Period, "empty_branch_means": "все доступные объекты", "empty_resource_means": "все ресурсы"}
 		page["region_id"] = p.Context.RegionID
 		page["city_id"] = p.Context.CityID
 		page["kind"] = p.Context.Kind
@@ -369,7 +369,7 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 	history = append(history, assistant.Message{Role: "system", Content: "Серверный контекст: " + string(contextInfo)})
 	reply, err := service.AskWithHistory(ctx, p.Model, p.Question, history, broker, check)
 	if errors.Is(err, assistant.ErrAccess) {
-		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
+		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список объектов."}
 	}
 	if errors.Is(err, assistant.ErrModel) {
 		return nil, metering.ErrInvalid

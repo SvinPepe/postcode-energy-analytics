@@ -112,7 +112,7 @@ func (s Server) authorize(w http.ResponseWriter, r *http.Request, action registr
 	}
 	branch := r.PathValue("branch")
 	if !actor.Allows(action, branch) {
-		failure(w, HTTPError{http.StatusForbidden, "Нет доступа к действию или отделению"})
+		failure(w, HTTPError{http.StatusForbidden, "Нет доступа к действию или объекту"})
 		return registry.Actor{}, false
 	}
 	if branch != "" && actor.Role == "admin" && !slices.Contains(actor.BranchIDs, branch) {

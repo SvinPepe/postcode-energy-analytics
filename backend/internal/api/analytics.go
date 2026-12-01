@@ -94,7 +94,7 @@ func (s Server) recommendation(ctx context.Context, actor registry.Actor, r *htt
 	reply := s.Assistant.Recommend(ctx, cards[0], strings.TrimSpace(question))
 	fresh, err := s.Registry.Actor(ctx, actor.UserID)
 	if err != nil || !fresh.Allows(registry.Explain, r.PathValue("branch")) {
-		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список отделений."}
+		return nil, HTTPError{http.StatusForbidden, "Доступ изменился. Обновите список объектов."}
 	}
 	return reply, nil
 }

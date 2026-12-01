@@ -31,7 +31,7 @@ async function parseError(res, path) {
 }
 
 export const noMetersMessage = (resourceId = 'water') =>
-  `У отделения нет приборов учёта по ресурсу «${resourceTitle(resourceId)}».`
+  `У объекта нет приборов учёта по ресурсу «${resourceTitle(resourceId)}».`
 
 export async function api(path, { method = 'GET', body, csv = false, signal } = {}) {
   const headers = { Accept: 'application/json', ...authHeaders() }
@@ -214,7 +214,7 @@ export function clarificationForCalculation(rows, { resource_id, period, calcula
 export const roles = {
   federal_manager: 'Федеральный менеджер',
   city_manager: 'Городской менеджер',
-  employee: 'Сотрудник отделения',
+  employee: 'Сотрудник объекта',
   branch_manager: 'Ответственный за объект',
   regional_manager: 'Региональный менеджер',
   operations: 'Служба эксплуатации',

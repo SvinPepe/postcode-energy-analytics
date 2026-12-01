@@ -40,7 +40,7 @@ func (calc Calculation) Export(kind, format string) ([]byte, string, error) {
 	var rows [][]exportCell
 	switch kind {
 	case "calculation":
-		rows = [][]exportCell{exportText("Отделение", "Ресурс", "Месяц", "Прибор", "Единица", "Расход", "Стоимость, руб.", "Полнота расхода", "Статус стоимости", "Идентификатор расчёта")}
+		rows = [][]exportCell{exportText("Объект", "Ресурс", "Месяц", "Прибор", "Единица", "Расход", "Стоимость, руб.", "Полнота расхода", "Статус стоимости", "Идентификатор расчёта")}
 		add := func(meter string, quantity, cost *string, coverage, status string) {
 			row := exportText(calc.BranchID, calc.ResourceID, calc.Period, meter, calc.Unit)
 			row = append(row, exportNumber(quantity), exportNumber(cost))
@@ -51,7 +51,7 @@ func (calc Calculation) Export(kind, format string) ([]byte, string, error) {
 			add(meter.MeterID, meter.Quantity, meter.Cost, meter.Coverage, meter.CostStatus)
 		}
 	case "readings":
-		rows = [][]exportCell{exportText("Отделение", "Ресурс", "Прибор", "Дата", "Единица", "Показание", "Событие", "Закрывающее показание")}
+		rows = [][]exportCell{exportText("Объект", "Ресурс", "Прибор", "Дата", "Единица", "Показание", "Событие", "Закрывающее показание")}
 		for _, meter := range calc.Meters {
 			events := make(map[string]CounterEvent, len(meter.Events))
 			for _, event := range meter.Events {

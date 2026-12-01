@@ -97,7 +97,7 @@ test('api handles 204, non-JSON error responses, and JSON responses', async () =
     )
     assert.equal(
       noMetersMessage(),
-      'У отделения нет приборов учёта по ресурсу «Питьевая вода».',
+      'У объекта нет приборов учёта по ресурсу «Питьевая вода».',
     )
 
     globalThis.fetch = async () =>

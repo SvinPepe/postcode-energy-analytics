@@ -156,11 +156,11 @@ async function recommend(card, text = '') {
 }
 
 const clarificationTitles = {
-  open: 'Запрос сверки отправлен в ОПС',
-  confirmed_zero: 'ОПС подтвердило нулевой расход',
-  confirmed_context: 'ОПС пояснило причину изменения',
-  reading_updated: 'Показания обновлены ОПС',
-  escalated: 'ОПС передало задачу в службу эксплуатации',
+  open: 'Запрос сверки отправлен сотрудникам объекта',
+  confirmed_zero: 'Сотрудник объекта подтвердил нулевой расход',
+  confirmed_context: 'Сотрудник объекта пояснил причину изменения',
+  reading_updated: 'Показания обновлены сотрудником объекта',
+  escalated: 'Сотрудник объекта передал задачу в службу эксплуатации',
 }
 
 function cardClarification(card) {
@@ -187,8 +187,8 @@ async function requestClarification(card) {
     ]
     toast.add({
       severity: 'info',
-      summary: 'Запрос сверки отправлен в ОПС',
-      detail: 'Задача появилась у сотрудника и руководителя отделения без вызова службы эксплуатации.',
+      summary: 'Запрос сверки отправлен сотрудникам объекта',
+      detail: 'Задача появилась у сотрудника и руководителя объекта без вызова службы эксплуатации.',
       life: 3200,
     })
   } catch (e) {
@@ -307,7 +307,7 @@ async function request(card) {
           </thead>
           <tbody>
             <tr v-for="s in card.signals" :key="s.basis">
-              <td>{{ s.basis === 'own_history' ? 'Собственная история' : 'Похожие отделения' }}</td>
+              <td>{{ s.basis === 'own_history' ? 'Собственная история' : 'Похожие объекты' }}</td>
               <td>{{ number(s.expected_quantity) }} {{ unitLabel(card.unit, props.resourceId) }}</td>
               <td>{{ money(s.excess_cost_rub) }}</td>
             </tr>
@@ -340,7 +340,7 @@ async function request(card) {
         />
         <Button
           v-if="canClarify && (card.queue === 'clarify_data' || (canRequest && card.queue === 'check_consumption'))"
-          :label="card.queue === 'clarify_data' ? 'Запросить сверку в ОПС' : 'Уточнить у ОПС'"
+          :label="card.queue === 'clarify_data' ? 'Запросить сверку на объекте' : 'Уточнить у сотрудника объекта'"
           severity="secondary"
           outlined
           :disabled="busy"
@@ -354,7 +354,7 @@ async function request(card) {
         @submit.prevent="requestClarification(card)"
       >
         <label>
-          Что уточнить у сотрудника/руководителя ОПС (необязательно)
+          Что уточнить у сотрудника/руководителя объекта (необязательно)
           <InputText
             v-model="clarifyPrompt"
             maxlength="500"
@@ -362,7 +362,7 @@ async function request(card) {
           />
         </label>
         <div class="clarify-prompt-actions">
-          <Button type="submit" label="Отправить в ОПС" size="small" :disabled="busy" />
+          <Button type="submit" label="Отправить сотрудникам объекта" size="small" :disabled="busy" />
           <Button type="button" label="Отмена" size="small" severity="secondary" text @click="clarifyOpenFor = ''" />
         </div>
       </form>
