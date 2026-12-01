@@ -1,0 +1,203 @@
+{
+  "method": "candidate-frozen-nnls-v1",
+  "experimental": true,
+  "archive_sha256": "58013e852f824820320d5749711c31ea7c655bfc1250ca8d786bfe3089b53dc2",
+  "baseline_year": 2024,
+  "period": "2026-10",
+  "server_changed": false,
+  "held_out_next_year_diagnostics": {
+    "EL": {
+      "assessed": 367,
+      "excluded": 63,
+      "wmape_percent": 3.11
+    },
+    "HEAT": {
+      "assessed": 283,
+      "excluded": 52,
+      "wmape_percent": 6.1
+    },
+    "WATER": {
+      "assessed": 387,
+      "excluded": 43,
+      "wmape_percent": 2.77
+    },
+    "GAS": {
+      "assessed": 31,
+      "excluded": 16,
+      "wmape_percent": 8.5
+    }
+  },
+  "labeled_cases": [
+    {
+      "branch_id": "OPS-47-002",
+      "resource_id": "EL",
+      "period": "2025-12",
+      "status": "assessed",
+      "quantity": 2299.6,
+      "expected": 1430.134201,
+      "index": 160.8,
+      "labeled_baseline": 1352.7,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-47-005",
+      "resource_id": "EL",
+      "period": "2026-10",
+      "status": "assessed",
+      "quantity": 1200.0,
+      "expected": 937.314274,
+      "index": 128.03,
+      "labeled_baseline": 942.2,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-47-006",
+      "resource_id": "HEAT",
+      "period": "2026-02",
+      "status": "assessed",
+      "quantity": 11.239,
+      "expected": 6.5169,
+      "index": 172.46,
+      "labeled_baseline": 6.69,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-47-007",
+      "resource_id": "WATER",
+      "period": "2025-06",
+      "status": "assessed",
+      "quantity": 13.292,
+      "expected": 4.931581,
+      "index": 269.53,
+      "labeled_baseline": 5.016,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-23-002",
+      "resource_id": "EL",
+      "period": "2025-08",
+      "status": "assessed",
+      "quantity": 2705.5,
+      "expected": 1572.8871,
+      "index": 172.01,
+      "labeled_baseline": 1563.9,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-23-005",
+      "resource_id": "WATER",
+      "period": "2026-08",
+      "status": "assessed",
+      "quantity": 16.837,
+      "expected": 5.847267,
+      "index": 287.95,
+      "labeled_baseline": 5.806,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-23-009",
+      "resource_id": "GAS",
+      "period": "2026-01",
+      "status": "assessed",
+      "quantity": 1331.525,
+      "expected": 717.565513,
+      "index": 185.56,
+      "labeled_baseline": 765.244,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-23-011",
+      "resource_id": "GAS",
+      "period": "2025-02",
+      "status": "assessed",
+      "quantity": 321.511,
+      "expected": 206.228264,
+      "index": 155.9,
+      "labeled_baseline": 197.246,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-24-001",
+      "resource_id": "HEAT",
+      "period": "2025-12",
+      "status": "assessed",
+      "quantity": 30.497,
+      "expected": 18.71008,
+      "index": 163.0,
+      "labeled_baseline": 18.71,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-24-004",
+      "resource_id": "WATER",
+      "period": "2025-03",
+      "status": "assessed",
+      "quantity": 24.399,
+      "expected": 9.347633,
+      "index": 261.02,
+      "labeled_baseline": 9.457,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-24-007",
+      "resource_id": "EL",
+      "period": "2026-07",
+      "status": "assessed",
+      "quantity": 1294.7,
+      "expected": 716.943365,
+      "index": 180.59,
+      "labeled_baseline": 735.6,
+      "flag_above_120": true
+    },
+    {
+      "branch_id": "OPS-24-012",
+      "resource_id": "EL",
+      "period": "2026-09",
+      "status": "assessed",
+      "quantity": 6172.5,
+      "expected": 3163.958366,
+      "index": 195.09,
+      "labeled_baseline": 3410.2,
+      "flag_above_120": true
+    }
+  ],
+  "coverage": {
+    "assessed": 101,
+    "extrapolated": 1,
+    "unstable_baseline": 2
+  },
+  "electric_heating_cases": [
+    {
+      "branch_id": "OPS-24-011",
+      "status": "assessed",
+      "old_electricity_index": 702.23,
+      "index": 102.56,
+      "baseline_zero_predictions": 0,
+      "leave_one_out_wmape_percent": 4.85
+    },
+    {
+      "branch_id": "OPS-24-012",
+      "status": "assessed",
+      "old_electricity_index": 766.09,
+      "index": 104.17,
+      "baseline_zero_predictions": 0,
+      "leave_one_out_wmape_percent": 4.39
+    },
+    {
+      "branch_id": "OPS-47-011",
+      "status": "unstable_baseline",
+      "old_electricity_index": 526.32,
+      "index": 105.98,
+      "baseline_zero_predictions": 1,
+      "leave_one_out_wmape_percent": 5.93
+    },
+    {
+      "branch_id": "OPS-47-012",
+      "status": "unstable_baseline",
+      "old_electricity_index": 567.21,
+      "index": 100.83,
+      "baseline_zero_predictions": 1,
+      "leave_one_out_wmape_percent": 5.12
+    }
+  ]
+}
