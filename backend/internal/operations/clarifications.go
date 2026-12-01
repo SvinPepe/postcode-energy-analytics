@@ -91,6 +91,14 @@ func (s Service) ListClarifications(ctx context.Context, branch string) ([]Clari
 	return collectClarifications(rows)
 }
 
+func (s Service) ConfirmedZero(ctx context.Context, branch, resource, period, calculationID string) (bool, error) {
+	var confirmed bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM branch_clarifications
+		WHERE branch_id=$1 AND resource_id=$2 AND period=$3 AND calculation_id=$4 AND status='confirmed_zero')`,
+		branch, resource, period, calculationID).Scan(&confirmed)
+	return confirmed, err
+}
+
 func (s Service) ListBranchClarifications(ctx context.Context, branches []string) ([]Clarification, error) {
 	if len(branches) == 0 {
 		return []Clarification{}, nil
