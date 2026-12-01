@@ -7,7 +7,7 @@
     "build": "vite build",
     "check:contracts": "node ../contracts/check.mjs",
     "test:api": "node ../contracts/smoke.mjs",
-    "test:unit": "node --test src/api.test.js src/tableUtils.test.js src/features/analytics/assistantMarkdown.test.js src/features/network/networkGeo.test.js"
+    "test:unit": "node --test src/api.test.js src/tableUtils.test.js src/features/analytics/assistantMarkdown.test.js src/features/network/networkGeo.test.js src/features/operations/viewState.test.js"
   },
   "dependencies": {
     "@primeuix/themes": "^1.2.0",

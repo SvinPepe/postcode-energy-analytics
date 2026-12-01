@@ -15,6 +15,7 @@ import Textarea from "primevue/textarea";
 import { useToast } from "primevue/usetoast";
 import { api, branchPath, formatTextNumbers, number, unitLabel } from "../../api";
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from "../../tableUtils";
+import { operationsPermission, restoreOperationsView } from "./viewState";
 
 const props = defineProps([
   "branch",
@@ -26,6 +27,20 @@ const props = defineProps([
   "navigationRequest",
 ]);
 const emit = defineEmits(["draft-used", "navigation-used", "context"]);
+const scopeKey = "energy.operations.scope." + props.scopeId;
+const viewKey = "energy.operations.view." + props.scopeId;
+const permission = computed(() => operationsPermission(props.role, props.branches));
+let savedView = null, legacyScope = props.branch;
+try {
+  if (props.scopeId) {
+    savedView = JSON.parse(sessionStorage.getItem(viewKey) || "null");
+    legacyScope = sessionStorage.getItem(scopeKey) ?? props.branch;
+  }
+} catch { /* An unavailable or malformed session must not block the journal. */ }
+const initial = restoreOperationsView(savedView, {
+  role: props.role, branches: props.branches, branch: legacyScope,
+  month: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" }).format(new Date()).slice(0, 7),
+});
 const toast = useToast();
 const works = ref([]),
   hasLoaded = ref(false),
@@ -36,15 +51,11 @@ const works = ref([]),
   selected = ref(null),
   forms = ref({}),
   current = ref({});
-const scope = ref(props.branch),
-  status = ref(""),
-  query = ref(""),
-  view = ref("journal"),
-  month = ref(
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" })
-      .format(new Date())
-      .slice(0, 7),
-  ),
+const scope = ref(initial.scope),
+  status = ref(initial.status),
+  query = ref(initial.query),
+  view = ref(initial.view),
+  month = ref(initial.month),
   showPlan = ref(false);
 const plan = ref({
   title: "",
@@ -148,7 +159,7 @@ const calendarCells = computed(() => {
       : null;
   });
 });
-const pickedDay = ref("");
+const pickedDay = ref(initial.pickedDay);
 const monthWorks = computed(() =>
   filtered.value
     .filter(
@@ -217,9 +228,9 @@ const filtered = computed(() =>
   ),
 );
 
-const sortKey = ref("urgency");
-const sortDir = ref("asc");
-const page = ref(1);
+const sortKey = ref(initial.sortKey);
+const sortDir = ref(initial.sortDir);
+const page = ref(initial.page);
 const pageSize = 15;
 
 const statusOrder = { in_progress: 0, assigned: 1, requested: 2, completed: 3, cancelled: 4 };
@@ -302,17 +313,25 @@ watch([scope, status, query, sortKey, sortDir], () => {
 watch(pageCount, (next) => {
   if (page.value > next) page.value = next;
 });
-const scopeKey = "energy.operations.scope." + props.scopeId;
-if (props.scopeId) {
-  const saved = sessionStorage.getItem(scopeKey);
-  if (
-    saved !== null &&
-    (saved === "" || props.branches?.some((b) => b.branch_id === saved))
-  )
-    scope.value = saved;
-}
-watch(scope, (value) => {
-  if (props.scopeId) sessionStorage.setItem(scopeKey, value);
+watch([scope, status, query, view, month, pickedDay, sortKey, sortDir, page], () => {
+  if (!props.scopeId) return;
+  try {
+    sessionStorage.setItem(scopeKey, scope.value);
+    sessionStorage.setItem(viewKey, JSON.stringify({
+      version: 1, permission: permission.value, scope: scope.value,
+      status: status.value, query: query.value, view: view.value,
+      month: month.value, pickedDay: pickedDay.value,
+      sortKey: sortKey.value, sortDir: sortDir.value, page: page.value,
+    }));
+  } catch { /* View persistence is optional; the server remains authoritative. */ }
+});
+watch(permission, () => {
+  status.value = "";
+  query.value = "";
+  view.value = "journal";
+  pickedDay.value = "";
+  resetSort();
+  if (scope.value && !props.branches?.some(b => b.branch_id === scope.value)) scope.value = "";
 });
 const availableContractors = computed(() => [
   { contractor_id: "", name: "Без подрядчика" },
@@ -469,6 +488,8 @@ watch(() => props.draft, applyDraft);
 async function applyNavigation(request) {
   if (!request) return;
   scope.value = request.branch_id;
+  view.value = "journal";
+  page.value = 1;
   status.value = "";
   query.value = "";
   selected.value = null;
