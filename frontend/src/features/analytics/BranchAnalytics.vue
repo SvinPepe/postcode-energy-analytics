@@ -319,15 +319,15 @@ async function request(card) {
               </div>
               <div>
                 <dt>Ожидаемый расход</dt>
-                <dd>{{ number(efficiency.expected_quantity, 6) }} кВт·ч</dd>
+                <dd :title="efficiency.expected_quantity">{{ number(efficiency.expected_quantity, 3) }} кВт·ч</dd>
               </div>
               <div>
                 <dt>Расход сверх ожидаемого</dt>
-                <dd>{{ number(modeledOverrun.excess_quantity, 6) }} кВт·ч</dd>
+                <dd :title="modeledOverrun.excess_quantity">{{ number(modeledOverrun.excess_quantity, 3) }} кВт·ч</dd>
               </div>
               <div>
                 <dt>Средняя цена за месяц</dt>
-                <dd>{{ number(modeledOverrun.average_price_rub_per_unit, 6) }} ₽/кВт·ч</dd>
+                <dd :title="modeledOverrun.average_price_rub_per_unit">{{ number(modeledOverrun.average_price_rub_per_unit, 2) }} ₽/кВт·ч</dd>
               </div>
             </dl>
             <p class="muted">Умножаем расход сверх ожидаемого на среднюю цену. Средняя цена — стоимость всего расхода за месяц, делённая на его объём.</p>
