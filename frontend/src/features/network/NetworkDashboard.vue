@@ -193,11 +193,15 @@ function emitContext() {
           : '',
     resource_id: resource.value,
     period: period.value,
+    region_id: region.value,
+    city_id: city.value,
+    kind: kind.value,
+    scope_label: [region.value ? regionName.value : '', city.value ? cityName.value : '', kinds[kind.value]].filter(Boolean).join(', '),
   })
 }
 
 watch(
-  [inspectionOpen, inspection, objectDashboard, () => props.branch?.branch_id, resource, period],
+  [inspectionOpen, inspection, objectDashboard, () => props.branch?.branch_id, resource, period, region, city, kind, regionName, cityName],
   emitContext,
   { immediate: true },
 )
@@ -506,7 +510,7 @@ function trendTone(change) {
           <small>
             {{
               report.summary.excess_cost_rub
-                ? `Перерасход от ориентира: ${money(report.summary.excess_cost_rub)}`
+                ? `Превышение демо-ориентира: ${money(report.summary.excess_cost_rub)}`
                 : 'Превышений выше 120 нет'
             }}
           </small>
@@ -800,6 +804,7 @@ function trendTone(change) {
           </div>
           <p class="network-data-note">
             Индекс 100 соответствует демо-ориентиру электричества по типу, площади и сезону. Отрицательная динамика к прошлому месяцу означает снижение относительного расхода.
+            Тип отопления и фактическая погода пока не учтены. Высокий индекс — повод проверить объект, а не доказательство неэффективности или обещание экономии.
           </p>
         </article>
       </template>

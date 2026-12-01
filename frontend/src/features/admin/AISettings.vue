@@ -7,13 +7,7 @@ const state = ref(null),
   notice = ref(''),
   catalogues = ref({})
 const savedIds = ref([])
-const roleIds = [
-  'employee',
-  'branch_manager',
-  'regional_manager',
-  'operations',
-  'admin',
-]
+const roleIds = Object.keys(roles)
 const limits = [
   ['daily_calls', 'Обращений к модели в сутки', 1, 10000],
   ['max_steps', 'Шагов инструментов на вопрос', 2, 32],

@@ -1,0 +1,12 @@
+{
+  "question": "Какие объекты в этой выборке проверить?",
+  "model": "local",
+  "context": {
+    "section": "Сеть",
+    "region_id": "66",
+    "city_id": "66-ekb",
+    "kind": "sorting_center",
+    "resource_id": "EL",
+    "period": "2026-10"
+  }
+}

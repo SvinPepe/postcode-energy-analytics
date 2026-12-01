@@ -138,11 +138,14 @@ func (s Server) assistantTools(a registry.Actor) []any {
 		f["parameters"] = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"branch_id": map[string]any{"type": "string", "enum": a.BranchIDs}, "resource_id": map[string]any{"type": "string", "maxLength": 80}, "period": map[string]any{"type": "string", "pattern": `^\d{4}-\d{2}$`}}}
 	}
 	for _, name := range []string{"branches", "network"} {
-		description := "Доступные отделения и их идентификаторы"
+		description := "Найти доступный объект и его идентификатор. Необязательный search ищет слова по названию и коду в пределах прав пользователя. Для вопроса о названном объекте сначала используй search; при неоднозначности уточни объект."
 		if name == "network" {
 			description = "Расход и отклонения доступных отделений. Необязательные branch_id, resource_id и period меняют область проверки. Если на странице нет выбранного ресурса, проверяются все ресурсы; без отделения — все доступные. Используй для общего обзора."
 		}
 		properties := map[string]any{}
+		if name == "branches" {
+			properties = map[string]any{"search": map[string]any{"type": "string", "maxLength": 120}}
+		}
 		if name == "network" {
 			properties = map[string]any{"branch_id": map[string]any{"type": "string", "enum": a.BranchIDs}, "resource_id": map[string]any{"type": "string", "maxLength": 80}, "period": map[string]any{"type": "string", "pattern": `^\d{4}-\d{2}$`}}
 		}

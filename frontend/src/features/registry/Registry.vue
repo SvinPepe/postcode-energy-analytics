@@ -9,8 +9,8 @@ import { useToast } from 'primevue/usetoast'
 import { api, apiBlob, branchPath, number } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 
-const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink'])
-const emit = defineEmits(['open', 'openWorks', 'selectBranch', 'context'])
+const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink', 'showAnalyticsLink'])
+const emit = defineEmits(['open', 'openWorks', 'selectBranch', 'context', 'analytics'])
 const toast = useToast()
 
 const region = ref('__all__'),
@@ -301,6 +301,7 @@ async function removePhoto(id) {
         </div>
         <div class="branch-actions">
           <Button type="button" label="Открыть учёт" size="small" @click="$emit('open', branchID)" />
+          <Button v-if="showAnalyticsLink" type="button" label="Разобрать расход" size="small" severity="secondary" outlined @click="emit('analytics', branchID)" />
           <Button
             v-if="showWorkLink"
             type="button"
