@@ -16,6 +16,7 @@ import {
   money,
   number,
   formatTextNumbers,
+  unitLabel,
   noMetersMessage,
 } from '../../api'
 import SignalComparisonChart from '../../components/charts/SignalComparisonChart.vue'
@@ -183,7 +184,7 @@ async function request(card) {
       <div class="kpi-grid">
         <div class="kpi-card">
           <small>Расход за период</small>
-          <strong>{{ number(series[1].quantity) }} {{ series[1].unit }}</strong>
+          <strong>{{ number(series[1].quantity) }} {{ unitLabel(series[1].unit, props.resourceId) }}</strong>
         </div>
         <div class="kpi-card">
           <small>Стоимость за период</small>
@@ -200,7 +201,7 @@ async function request(card) {
 
       <p v-if="tariffGrowthExplained" class="notice notice-info">
         Расход снизился с {{ number(series[0].quantity) }} до
-        {{ number(series[1].quantity) }} {{ series[1].unit }}. Рост платы
+        {{ number(series[1].quantity) }} {{ unitLabel(series[1].unit, props.resourceId) }}. Рост платы
         объясняется увеличением тарифа в периоде {{ series[1].period }}.
       </p>
 
@@ -208,7 +209,7 @@ async function request(card) {
         v-if="history.length >= 2"
         :items="history"
         :active-period="series[1]?.period"
-        :unit="series[1]?.unit"
+        :unit="unitLabel(series[1]?.unit, props.resourceId)"
       />
 
       <p v-if="!cards.length" class="muted">Запрос проверки по этому периоду не требуется.</p>
@@ -224,7 +225,10 @@ async function request(card) {
 
       <template v-if="card.queue !== 'insufficient_data'">
         <p v-if="card.priority_rub !== null" class="priority-line">
-          Денежный приоритет: <b>{{ money(card.priority_rub) }}</b>
+          Приоритет проверки: <b>{{ money(card.priority_rub) }}</b>
+        </p>
+        <p v-if="card.priority_rub !== null" class="muted">
+          Минимум по доступным основаниям ниже. Это другая оценка, чем превышение сетевого демо-ориентира.
         </p>
         <p v-else class="priority-line">
           Денежный приоритет:
@@ -234,7 +238,7 @@ async function request(card) {
 
       <SignalComparisonChart
         v-if="card.signals.length || series.length === 2"
-        :unit="card.unit || series[1]?.unit"
+        :unit="unitLabel(card.unit || series[1]?.unit, props.resourceId)"
         :actual-label="`Факт (${series[1]?.period})`"
         :actual-quantity="card.actual_quantity ?? series[1]?.quantity"
         :previous-label="`Прошлый месяц (${series[0]?.period})`"
@@ -254,7 +258,7 @@ async function request(card) {
           <tbody>
             <tr v-for="s in card.signals" :key="s.basis">
               <td>{{ s.basis === 'own_history' ? 'Собственная история' : 'Похожие отделения' }}</td>
-              <td>{{ number(s.expected_quantity) }} {{ card.unit }}</td>
+              <td>{{ number(s.expected_quantity) }} {{ unitLabel(card.unit, props.resourceId) }}</td>
               <td>{{ money(s.excess_cost_rub) }}</td>
             </tr>
           </tbody>
@@ -262,7 +266,7 @@ async function request(card) {
       </div>
 
       <p v-if="card.possible_effect" class="notice">
-        Возможный эффект: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
+        Условная оценка возможного эффекта: <b>{{ money(card.possible_effect.rub_per_month) }}</b> за месяц.
         {{ formatTextNumbers(card.possible_effect.assumption) }}
       </p>
 

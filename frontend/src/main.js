@@ -74,6 +74,18 @@ const postal = definePreset(Aura, {
 createApp(App)
   .use(PrimeVue, {
     theme: { preset: postal, options: { darkModeSelector: '.dark' } },
+    locale: {
+      emptyFilterMessage: 'Совпадений не найдено',
+      emptySearchMessage: 'Совпадений не найдено',
+      emptyMessage: 'Нет доступных вариантов',
+      aria: {
+        close: 'Закрыть',
+        previous: 'Предыдущий',
+        next: 'Следующий',
+        navigation: 'Навигация',
+        pageLabel: 'Страница {page}',
+      },
+    },
   })
   .use(ToastService)
   .mount('#app')
