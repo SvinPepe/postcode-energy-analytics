@@ -1,5 +1,10 @@
 # № 2 · Учёт показаний и тарифов
 
+Сверка на 2 декабря: разделы базиса и задач P0/P1 ниже сохраняют исходный план
+модуля и историю реализации. Текущее устройство — в [TECHNICAL.md](../TECHNICAL.md),
+порядок проверок — в [VERIFICATION.md](../VERIFICATION.md), актуальные назначения
+и готовность — в GitLab. Имена старых веток здесь обозначают происхождение кода.
+
 **Ветка:** `feat/02-metering` · **Пакеты и файлы:** `backend/internal/metering`, `frontend/src/features/metering`
 
 > **Внимание:** в `postcode_energy_synthetic/README.md` внутри ZIP-архива учёт назван «№ 3 · Учёт коммуналки». Ваши файлы в архиве — `metering/*` и `demo/import_readings_*.csv`, а контрольная сверка — `analytics/monthly_consumption.csv`.

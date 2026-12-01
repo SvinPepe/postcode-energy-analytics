@@ -29,7 +29,7 @@ try{
     const first=await call(path,'employee','POST',{question:'Запомни этот вопрос',model:'local'})
     execFileSync('docker',['compose','-p',project,'restart','app'],{stdio:'ignore',windowsHide:true})
     let healthy=false
-    for(let i=0;i<40;i++){
+    for(let i=0;i<240;i++){
       try{healthy=(await fetch(base.replace(/\/api\/v1$/,'')+'/health')).ok}catch{}
       if(healthy)break
       await new Promise(resolve=>setTimeout(resolve,250))
