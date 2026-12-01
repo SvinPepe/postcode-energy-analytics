@@ -193,11 +193,15 @@ function emitContext() {
           : '',
     resource_id: resource.value,
     period: period.value,
+    region_id: region.value,
+    city_id: city.value,
+    kind: kind.value,
+    scope_label: [region.value ? regionName.value : '', city.value ? cityName.value : '', kinds[kind.value]].filter(Boolean).join(', '),
   })
 }
 
 watch(
-  [inspectionOpen, inspection, objectDashboard, () => props.branch?.branch_id, resource, period],
+  [inspectionOpen, inspection, objectDashboard, () => props.branch?.branch_id, resource, period, region, city, kind, regionName, cityName],
   emitContext,
   { immediate: true },
 )

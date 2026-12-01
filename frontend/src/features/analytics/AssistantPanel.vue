@@ -46,12 +46,17 @@ const context = computed(() => ({
   branch_id: props.pageContext?.branch_id || '',
   resource_id: props.pageContext?.resource_id || '',
   period: props.pageContext?.period || '',
+  region_id: props.pageContext?.region_id || '',
+  city_id: props.pageContext?.city_id || '',
+  kind: props.pageContext?.kind || '',
 }))
 const contextLabel = computed(() => {
   const c = context.value
   const b =
     props.branches.find((b) => b.branch_id === c.branch_id)?.name ||
-    'Все доступные отделения'
+    props.pageContext?.scope_label ||
+    (c.region_id ? props.catalog?.regions?.find(r => r.id === c.region_id)?.name : '') ||
+    'Все доступные объекты'
   const r =
     props.catalog?.resources?.find((r) => r.resource_id === c.resource_id)
       ?.name || 'Все ресурсы'
