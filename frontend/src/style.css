@@ -435,6 +435,30 @@ th:first-child { border-start-start-radius: 10px; }
 th:last-child { border-start-end-radius: 10px; }
 td { font-size: 14px; overflow-wrap: break-word; }
 
+.answer-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin: 10px 0;
+}
+.answer-table-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.answer-table-scroll table { width: max-content; min-width: 100%; }
+.answer-table-scroll th, .answer-table-scroll td {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.answer-table-scroll th { white-space: nowrap; }
+.answer-table-scroll td { min-width: 5.5rem; max-width: 24rem; }
+
+@media (max-width: 880px) {
+  html:has(.with-assistant), html:has(.with-assistant) body {
+    overflow: hidden;
+  }
+}
+
 .p-drawer.app-drawer {
   width: min(580px, 95vw) !important;
   max-width: 95vw !important;
