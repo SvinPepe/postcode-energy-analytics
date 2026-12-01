@@ -216,6 +216,7 @@ func (s Server) networkAlerts(ctx context.Context, a registry.Actor, k metering.
 func (s Server) Routes(mux *http.ServeMux) {
 	s.fieldRoutes(mux)
 	s.planningRoutes(mux)
+	s.clarificationRoutes(mux)
 	s.assistantRoutes(mux)
 	const root = "/api/v1"
 	const branch = root + "/branches/{branch}"
@@ -287,14 +288,22 @@ func (s Server) Routes(mux *http.ServeMux) {
 		if err := decode(r, &input); err != nil {
 			return nil, err
 		}
-		return s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), []metering.Reading{input}, true)
+		res, err := s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), []metering.Reading{input}, true)
+		if err == nil {
+			s.syncBranchClarifications(ctx, r.PathValue("branch"), a.UserID)
+		}
+		return res, err
 	}))
 	mux.HandleFunc("POST "+branch+"/readings/import", s.protect(registry.Record, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		records, err := metering.ParseCSV(r.Body, r.PathValue("branch"))
 		if err != nil {
 			return nil, err
 		}
-		return s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), records, false)
+		res, err := s.Usage.Record(ctx, a.UserID, r.PathValue("branch"), records, false)
+		if err == nil {
+			s.syncBranchClarifications(ctx, r.PathValue("branch"), a.UserID)
+		}
+		return res, err
 	}))
 	mux.HandleFunc("GET "+branch+"/works", s.protect(registry.Read, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		return s.Works.List(ctx, r.PathValue("branch"))
@@ -313,7 +322,7 @@ func (s Server) Routes(mux *http.ServeMux) {
 		}
 		return s.Works.Request(ctx, metering.Key{BranchID: r.PathValue("branch"), ResourceID: input.Resource, Period: input.Period}, input.Alert)
 	}))
-	mux.HandleFunc("PATCH "+branch+"/works/{work}", s.protect(registry.Assign, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+	mux.HandleFunc("PATCH "+branch+"/works/{work}", s.protect(registry.Perform, func(ctx context.Context, a registry.Actor, r *http.Request) (any, error) {
 		var input struct {
 			Assignee string `json:"assignee"`
 			Date     string `json:"due_date"`
@@ -321,7 +330,17 @@ func (s Server) Routes(mux *http.ServeMux) {
 		if err := decode(r, &input); err != nil {
 			return nil, err
 		}
-		return s.Works.Assign(ctx, r.PathValue("branch"), r.PathValue("work"), input.Assignee, input.Date)
+		branchID, workID := r.PathValue("branch"), r.PathValue("work")
+		if a.Role != "operations" {
+			w, err := s.Works.Get(ctx, branchID, workID)
+			if err != nil {
+				return nil, err
+			}
+			if !w.IsBranchLocal() {
+				return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя по этому виду работ доступно эксплуатации"}
+			}
+		}
+		return s.Works.Assign(ctx, branchID, workID, input.Assignee, input.Date)
 	}))
 }
 

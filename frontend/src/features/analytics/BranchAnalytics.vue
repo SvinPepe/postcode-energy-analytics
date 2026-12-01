@@ -7,6 +7,7 @@ import { useToast } from 'primevue/usetoast'
 import {
   api,
   branchPath,
+  clarificationForCalculation,
   periodQuery,
   prevPeriod,
   shiftPeriod,
@@ -25,12 +26,16 @@ import { renderAnswer } from './assistantMarkdown.js'
 
 const props = defineProps(['branch', 'role', 'initialPeriod', 'resourceId'])
 const canRequest = computed(() => ['regional_manager', 'city_manager'].includes(props.role))
+const canClarify = computed(() => ['regional_manager', 'city_manager', 'branch_manager'].includes(props.role))
 const emit = defineEmits(['works'])
 const toast = useToast()
 const period = ref(props.initialPeriod || '2026-10'),
   cards = ref([]),
   series = ref([]),
   history = ref([]),
+  clarifications = ref([]),
+  clarifyPrompt = ref(''),
+  clarifyOpenFor = ref(''),
   error = ref(''),
   loaded = ref(false),
   busy = ref(false)
@@ -95,7 +100,7 @@ async function load() {
   const resId = props.resourceId || 'water'
   const previous = prevPeriod(period.value)
   const fromPeriod = shiftPeriod(period.value, -5) || previous || period.value
-  const [alerts, prevCalc, currCalc, histRows] = await Promise.all([
+  const [alerts, prevCalc, currCalc, histRows, clarifyRows] = await Promise.all([
     api(url + '/alerts' + periodQuery(period.value, resId)),
     api(url + '/calculation' + periodQuery(previous || period.value, resId)),
     api(url + '/calculation' + periodQuery(period.value, resId)),
@@ -108,10 +113,12 @@ async function load() {
         '&to=' +
         encodeURIComponent(period.value),
     ).catch(() => []),
+    api(url + '/clarifications').catch(() => []),
   ])
   cards.value = alerts
   series.value = [prevCalc, currCalc]
   history.value = Array.isArray(histRows) ? histRows : []
+  clarifications.value = Array.isArray(clarifyRows) ? clarifyRows : []
   loaded.value = true
 }
 
@@ -145,6 +152,49 @@ async function recommend(card, text = '') {
   } finally {
     recommendationRequest = null
     recommending.value = false
+  }
+}
+
+const clarificationTitles = {
+  open: 'Запрос сверки отправлен в ОПС',
+  confirmed_zero: 'ОПС подтвердило нулевой расход',
+  confirmed_context: 'ОПС пояснило причину изменения',
+  reading_updated: 'Показания обновлены ОПС',
+  escalated: 'ОПС передало задачу в службу эксплуатации',
+}
+
+function cardClarification(card) {
+  return clarificationForCalculation(clarifications.value, card)
+}
+
+async function requestClarification(card) {
+  busy.value = true
+  error.value = ''
+  try {
+    const saved = await api(url + '/clarifications', {
+      method: 'POST',
+      body: {
+        resource_id: card.resource_id,
+        period: card.period,
+        prompt: clarifyPrompt.value.trim(),
+      },
+    })
+    clarifyOpenFor.value = ''
+    clarifyPrompt.value = ''
+    clarifications.value = [
+      saved,
+      ...clarifications.value.filter((c) => c.clarification_id !== saved.clarification_id),
+    ]
+    toast.add({
+      severity: 'info',
+      summary: 'Запрос сверки отправлен в ОПС',
+      detail: 'Задача появилась у сотрудника и руководителя отделения без вызова службы эксплуатации.',
+      life: 3200,
+    })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
   }
 }
 
@@ -270,6 +320,17 @@ async function request(card) {
         {{ formatTextNumbers(card.possible_effect.assumption) }}
       </p>
 
+      <div v-if="card.context_notes?.length" class="context-notes">
+        <p v-for="(note, nIdx) in card.context_notes" :key="`${note.kind}:${nIdx}`" class="notice notice-info">
+          <b>{{ note.title }}</b><template v-if="note.date"> ({{ note.date }})</template><template v-if="note.detail">: {{ note.detail }}</template>
+        </p>
+      </div>
+
+      <p v-if="cardClarification(card)" class="notice notice-info">
+        <b>{{ clarificationTitles[cardClarification(card).status] || cardClarification(card).status }}</b>
+        <template v-if="cardClarification(card).resolution_note">: {{ cardClarification(card).resolution_note }}</template>
+      </p>
+
       <div class="alert-actions">
         <Button
           v-if="canRequest && card.queue === 'check_consumption'"
@@ -277,7 +338,34 @@ async function request(card) {
           :disabled="busy"
           @click="request(card)"
         />
+        <Button
+          v-if="canClarify && (card.queue === 'clarify_data' || (canRequest && card.queue === 'check_consumption'))"
+          :label="card.queue === 'clarify_data' ? 'Запросить сверку в ОПС' : 'Уточнить у ОПС'"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="clarifyOpenFor = clarifyOpenFor === card.alert_id ? '' : card.alert_id"
+        />
       </div>
+
+      <form
+        v-if="canClarify && clarifyOpenFor === card.alert_id"
+        class="clarify-prompt-form"
+        @submit.prevent="requestClarification(card)"
+      >
+        <label>
+          Что уточнить у сотрудника/руководителя ОПС (необязательно)
+          <InputText
+            v-model="clarifyPrompt"
+            maxlength="500"
+            :placeholder="card.queue === 'clarify_data' ? 'Например: сверьте показание или подтвердите простой' : 'Например: уточните, был ли ремонт или новые помещения'"
+          />
+        </label>
+        <div class="clarify-prompt-actions">
+          <Button type="submit" label="Отправить в ОПС" size="small" :disabled="busy" />
+          <Button type="button" label="Отмена" size="small" severity="secondary" text @click="clarifyOpenFor = ''" />
+        </div>
+      </form>
 
       <section
         v-if="canRequest"
@@ -353,7 +441,35 @@ async function request(card) {
   margin-bottom: 10px;
 }
 .alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
+}
+.context-notes {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.clarify-prompt-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.clarify-prompt-form label {
+  margin: 0;
+}
+.clarify-prompt-form :deep(input) {
+  width: 100%;
+}
+.clarify-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .recommendation {
   border-top: 1px solid var(--stroke);

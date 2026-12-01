@@ -187,7 +187,58 @@ func TestAlerts(t *testing.T) {
 		CostStatus: "incomplete_quantity",
 	}
 	clarify, err := svc.Alerts(ctx, missingKey)
-	if err != nil || len(clarify) != 1 || clarify[0].Queue != "clarify_data" || clarify[0].Priority != nil {
+	if err != nil || len(clarify) != 1 || clarify[0].Queue != "clarify_data" || clarify[0].ReasonCode != "missing_reading" || clarify[0].Priority != nil {
 		t.Fatalf("unexpected clarify alert: %+v, %v", clarify, err)
+	}
+}
+
+type stubContext map[metering.Key]BranchContext
+
+func (s stubContext) BranchContext(_ context.Context, c metering.Calculation) (BranchContext, error) {
+	return s[c.Key], nil
+}
+
+func TestSuspiciousZeroAndSeasonalGuard(t *testing.T) {
+	ctx := context.Background()
+	elKey := metering.Key{BranchID: "NET-16-KZN-OPS-02", ResourceID: "EL", Period: "2026-10"}
+	summerHeatKey := metering.Key{BranchID: "NET-16-KZN-OPS-02", ResourceID: "HEAT", Period: "2026-07"}
+	winterHeatKey := metering.Key{BranchID: "NET-16-KZN-OPS-02", ResourceID: "HEAT", Period: "2026-11"}
+
+	usage := stubUsage{
+		elKey:         {Key: elKey, ID: "calc-el-0", Unit: "kWh", Quantity: ptr("0"), Coverage: "complete", CostStatus: "complete"},
+		summerHeatKey: {Key: summerHeatKey, ID: "calc-heat-jul-0", Unit: "Gcal", Quantity: ptr("0"), Coverage: "complete", CostStatus: "complete"},
+		winterHeatKey: {Key: winterHeatKey, ID: "calc-heat-nov-0", Unit: "Gcal", Quantity: ptr("0"), Coverage: "complete", CostStatus: "complete"},
+	}
+	comps := stubComparisons{
+		elKey:         {MinHistory: 3, History: []string{"1400", "1500", "1450"}, PreviousQuantity: ptr("1450")},
+		summerHeatKey: {MinHistory: 2, History: []string{"0", "0"}, PreviousQuantity: ptr("0"), CurrentPeers: []string{"0", "0", "0"}},
+		winterHeatKey: {MinHistory: 2, CurrentPeers: []string{"15", "16", "14"}, PreviousQuantity: ptr("8"), PreviousPeers: []string{"7", "8", "9"}},
+	}
+
+	svc := Service{Usage: usage, Comparisons: comps}
+	got, err := svc.Alerts(ctx, elKey)
+	if err != nil || len(got) != 1 || got[0].Queue != "clarify_data" || got[0].ReasonCode != "suspicious_zero" {
+		t.Fatalf("expected suspicious_zero clarify_data for EL=0, got %+v, %v", got, err)
+	}
+
+	summer, err := svc.Alerts(ctx, summerHeatKey)
+	if err != nil || len(summer) != 0 {
+		t.Fatalf("summer HEAT=0 should be normal, got %+v, %v", summer, err)
+	}
+
+	winter, err := svc.Alerts(ctx, winterHeatKey)
+	if err != nil || len(winter) != 1 || winter[0].Queue != "clarify_data" || winter[0].ReasonCode != "suspicious_zero" {
+		t.Fatalf("winter HEAT=0 when peers heat should alert clarify_data, got %+v, %v", winter, err)
+	}
+
+	svc.Context = stubContext{
+		elKey: {
+			ZeroConfirmed: true,
+			Notes:         []BranchContextNote{{Kind: "confirmed_zero", Period: "2026-10", Title: "Простой подтверждён", Detail: "Ремонт"}},
+		},
+	}
+	confirmed, err := svc.Alerts(ctx, elKey)
+	if err != nil || len(confirmed) != 0 {
+		t.Fatalf("confirmed zero should clear clarify_data alert, got %+v, %v", confirmed, err)
 	}
 }

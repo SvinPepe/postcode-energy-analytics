@@ -476,6 +476,16 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.clarify-hint {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warn-bg, #fff7e6);
+  color: var(--warn-ink, #9a5b00);
+  font-size: 11px;
+  font-weight: 600;
+}
 [aria-busy='true'] .resource-table {
   opacity: 0.6;
 }
