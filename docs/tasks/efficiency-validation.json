@@ -12,9 +12,9 @@
       "wmape_percent": 3.24
     },
     "HEAT": {
-      "assessed": 286,
-      "excluded": 49,
-      "wmape_percent": 4.54
+      "assessed": 265,
+      "excluded": 70,
+      "wmape_percent": 4.44
     },
     "WATER": {
       "assessed": 387,
@@ -22,9 +22,9 @@
       "wmape_percent": 2.77
     },
     "GAS": {
-      "assessed": 37,
-      "excluded": 10,
-      "wmape_percent": 4.15
+      "assessed": 27,
+      "excluded": 20,
+      "wmape_percent": 4.12
     }
   },
   "labeled_cases": [
@@ -171,6 +171,7 @@
       "status": "assessed",
       "old_electricity_index": 702.23,
       "index": 102.56,
+      "diagnostic_index": null,
       "baseline_zero_predictions": 0,
       "leave_one_out_wmape_percent": 4.85,
       "heating_balance_c": null,
@@ -181,6 +182,7 @@
       "status": "assessed",
       "old_electricity_index": 766.09,
       "index": 104.17,
+      "diagnostic_index": null,
       "baseline_zero_predictions": 0,
       "leave_one_out_wmape_percent": 4.39,
       "heating_balance_c": null,
@@ -191,6 +193,7 @@
       "status": "assessed",
       "old_electricity_index": 526.32,
       "index": 109.47,
+      "diagnostic_index": null,
       "baseline_zero_predictions": 0,
       "leave_one_out_wmape_percent": 4.66,
       "heating_balance_c": 16,
@@ -200,7 +203,8 @@
       "branch_id": "OPS-47-012",
       "status": "extrapolated",
       "old_electricity_index": 567.21,
-      "index": 103.23,
+      "index": null,
+      "diagnostic_index": 103.23,
       "baseline_zero_predictions": 0,
       "leave_one_out_wmape_percent": 4.33,
       "heating_balance_c": 16,

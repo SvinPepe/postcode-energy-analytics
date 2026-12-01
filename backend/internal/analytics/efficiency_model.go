@@ -18,6 +18,7 @@ type efficiencyObservation struct {
 	BranchID, ResourceID, Unit, Period, Coverage string
 	Meters                                       []string
 	Quantity, Hours, Visitors, HDD, CDD, Mean    *float64
+	ZeroConfirmed                                bool // Set only from a trusted confirmation record (#32).
 }
 
 type efficiencySample struct {
@@ -44,11 +45,12 @@ type efficiencyModel struct {
 }
 
 type efficiencyEstimate struct {
-	Status, WeatherBasis string
-	Expected, Index      float64
-	Balance              *float64
-	Quality              efficiencyQuality
-	Extrapolated         []string
+	Status, WeatherBasis   string
+	Expected               float64
+	Index, DiagnosticIndex *float64
+	Balance                *float64
+	Quality                efficiencyQuality
+	Extrapolated           []string
 }
 
 func efficiencyResource(id string) string {
@@ -266,14 +268,26 @@ func (m *efficiencyModel) estimate(row efficiencyObservation) (efficiencyEstimat
 		result.Status, result.Expected = "zero_baseline", 0
 		return result, nil
 	}
-	result.Index = math.Round(10000*current.quantity/result.Expected) / 100
-	if !finiteEfficiency(result.Index) {
+	if current.quantity == 0 {
+		result.Status = "unconfirmed_zero"
+		if row.ZeroConfirmed {
+			result.Status = "confirmed_zero"
+		}
+		return result, nil
+	}
+	calculated := math.Round(10000*current.quantity/result.Expected) / 100
+	if !finiteEfficiency(calculated) {
 		return result, errEfficiencyInput
 	}
 	if m.quality.ZeroPredictions > 0 {
 		result.Status = "unstable_baseline"
 	} else if len(result.Extrapolated) > 0 {
 		result.Status = "extrapolated"
+	}
+	if result.Status == "assessed" {
+		result.Index = &calculated
+	} else {
+		result.DiagnosticIndex = &calculated
 	}
 	return result, nil
 }

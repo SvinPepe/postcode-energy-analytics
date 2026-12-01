@@ -41,12 +41,12 @@ func TestEfficiencyFrozenChangePointAndSummerLoad(t *testing.T) {
 		current := history[i]
 		current.Period = "2025-" + current.Period[5:]
 		estimate, err := model.estimate(current)
-		if err != nil || estimate.Status != "assessed" || estimate.Index != 100 || estimate.Expected <= 0 {
+		if err != nil || estimate.Status != "assessed" || estimate.Index == nil || *estimate.Index != 100 || estimate.Expected <= 0 {
 			t.Fatalf("month %d: %+v, %v", i, estimate, err)
 		}
 		current.Quantity = efficiencyNumber(*current.Quantity * 2)
 		changed, err := model.estimate(current)
-		if err != nil || changed.Index != 200 || changed.Expected != estimate.Expected {
+		if err != nil || changed.Index == nil || *changed.Index != 200 || changed.Expected != estimate.Expected {
 			t.Fatalf("current consumption changed baseline: %+v %v", changed, err)
 		}
 	}
@@ -105,9 +105,15 @@ func TestEfficiencyRejectsMixedIncompleteAndInvalidInputs(t *testing.T) {
 	row := efficiencyHistory()[0]
 	row.Period, row.Quantity = "2025-01", efficiencyNumber(0)
 	zero, err := model.estimate(row)
-	if err != nil || zero.Index != 0 || zero.Status != "assessed" {
-		t.Fatalf("zero is missing: %+v %v", zero, err)
+	if err != nil || zero.Index != nil || zero.Status != "unconfirmed_zero" {
+		t.Fatalf("unconfirmed zero entered ranking: %+v %v", zero, err)
 	}
+	row.ZeroConfirmed = true
+	confirmed, err := model.estimate(row)
+	if err != nil || confirmed.Index != nil || confirmed.Status != "confirmed_zero" {
+		t.Fatalf("confirmed zero lost its explicit status: %+v %v", confirmed, err)
+	}
+	row.ZeroConfirmed, row.Quantity = false, efficiencyNumber(100)
 	row.HDD = efficiencyNumber(100000)
 	extrapolated, err := model.estimate(row)
 	if err != nil || extrapolated.Status != "extrapolated" {
@@ -151,7 +157,14 @@ func TestEfficiencyArchiveParity(t *testing.T) {
 				t.Fatal(err)
 			}
 			estimate, err := model.estimate(*observations[tc.branch+"/"+tc.resource+"/"+tc.period])
-			if err != nil || estimate.Status != tc.status || math.Abs(estimate.Index-tc.index) > .011 {
+			value := estimate.Index
+			if estimate.Status != "assessed" {
+				if estimate.Index != nil {
+					t.Fatal("non-assessed estimate entered ranking")
+				}
+				value = estimate.DiagnosticIndex
+			}
+			if err != nil || estimate.Status != tc.status || value == nil || math.Abs(*value-tc.index) > .011 {
 				t.Fatalf("expected %s %.2f, got %+v (%v)", tc.status, tc.index, estimate, err)
 			}
 		})

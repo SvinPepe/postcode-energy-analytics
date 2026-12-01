@@ -70,16 +70,21 @@ func TestEfficiencyReadsLiveUsageAndRejectsStaleMeterCoverage(t *testing.T) {
 		return result
 	}
 	result := read()
-	if result.Status != "assessed" || result.Estimate == nil || result.Estimate.Index != 200 {
+	if result.Status != "assessed" || result.Estimate == nil || result.Estimate.Index == nil || *result.Estimate.Index != 200 {
 		t.Fatalf("live initial usage: %+v", result)
 	}
 	exec("UPDATE monthly_usage SET quantity=quantity/2 WHERE branch_id='branch' AND period='2025-01'")
-	if result := read(); result.Estimate == nil || result.Estimate.Index != 100 {
+	if result := read(); result.Estimate == nil || result.Estimate.Index == nil || *result.Estimate.Index != 100 {
 		t.Fatalf("current correction did not preserve frozen baseline: %+v", result)
 	}
 	exec("UPDATE monthly_usage SET quantity=9007199254740993.01 WHERE period='2025-01'")
 	if result := read(); result.Quantity == nil || *result.Quantity != "9007199254740993.01" {
 		t.Fatalf("authoritative quantity lost decimal digits: %+v", result)
+	}
+	exec("UPDATE monthly_usage SET quantity=$1 WHERE period='2025-01'", *current.Quantity/2)
+	exec("UPDATE monthly_usage SET quantity=0 WHERE period='2025-01'")
+	if result := read(); result.Status != "unconfirmed_zero" || result.Estimate != nil || result.Quantity == nil || *result.Quantity != "0" {
+		t.Fatalf("measured zero was lost or became a perfect score: %+v", result)
 	}
 	exec("UPDATE monthly_usage SET quantity=$1 WHERE period='2025-01'", *current.Quantity/2)
 	if _, err := service.read(ctx, []string{"branch"}, "foreign", "EL", "2025-01", 2024); !errors.Is(err, errEfficiencyScope) {

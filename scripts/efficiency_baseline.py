@@ -153,6 +153,8 @@ def combined_index(metrics, required, prices):
         price = float(prices[resource])
         if number(item.get("quantity")) is None or number(item.get("expected")) is None:
             return None
+        if item["quantity"] == 0:
+            return None
         actual += item["quantity"] * price
         expected += item["expected"] * price
     return round(100 * actual / expected, 2) if expected > 0 else None
@@ -238,8 +240,11 @@ def assess(archive, branch_id, resource, period, baseline_year):
     if balance is not None and not min(r["mean_temperature_c"] for r in training) <= current["mean_temperature_c"] <= max(r["mean_temperature_c"] for r in training):
         extrapolated.append("mean_temperature_c")
     status = "unstable_baseline" if quality["baseline_zero_predictions"] else "extrapolated" if extrapolated else "assessed"
+    if current["quantity"] == 0:
+        status = "confirmed_zero" if current.get("zero_confirmed") is True else "unconfirmed_zero"
+    calculated = round(100 * current["quantity"] / expected, 2)
     result.update(quality)
-    result.update(status=status, expected=round(expected, 6), index=round(100 * current["quantity"] / expected, 2), coefficients={k: round(v, 8) for k, v in model.items()}, heating_balance_c=balance, weather_basis="recorded_hdd18" if balance is None else "monthly_mean_change_point", extrapolated=extrapolated)
+    result.update(status=status, expected=round(expected, 6), index=calculated if status == "assessed" else None, diagnostic_index=calculated if status in ("extrapolated", "unstable_baseline") else None, coefficients={k: round(v, 8) for k, v in model.items()}, heating_balance_c=balance, weather_basis="recorded_hdd18" if balance is None else "monthly_mean_change_point", extrapolated=extrapolated)
     return result
 
 
@@ -312,7 +317,7 @@ def main():
     if args.summary:
         rows = result.pop("rows")
         result["coverage"] = dict(sorted(Counter(row["status"] for row in rows).items()))
-        result["electric_heating_cases"] = [{k: row.get(k) for k in ("branch_id", "status", "old_electricity_index", "index", "baseline_zero_predictions", "leave_one_out_wmape_percent", "heating_balance_c", "weather_basis")} for row in rows if row["resource_id"] == "EL" and row["heating_type"] == "electric"]
+        result["electric_heating_cases"] = [{k: row.get(k) for k in ("branch_id", "status", "old_electricity_index", "index", "diagnostic_index", "baseline_zero_predictions", "leave_one_out_wmape_percent", "heating_balance_c", "weather_basis")} for row in rows if row["resource_id"] == "EL" and row["heating_type"] == "electric"]
     text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     if args.output:
         args.output.write_text(text, encoding="utf-8")

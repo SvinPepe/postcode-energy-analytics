@@ -90,14 +90,18 @@ class EfficiencyTests(unittest.TestCase):
     def test_zero_is_valid_but_missing_weather_and_extrapolation_are_explicit(self):
         archive = fixture()
         archive.consumption["branch", "EL", "2025-01"][0]["consumption"] = "0"
-        self.assertEqual(assess(archive, "branch", "EL", "2025-01", 2024)["index"], 0)
+        zero = assess(archive, "branch", "EL", "2025-01", 2024)
+        self.assertIsNone(zero["index"])
+        self.assertEqual(zero["quantity"], 0)
+        self.assertEqual(zero["status"], "unconfirmed_zero")
         del archive.weather["region", "2025-01"]["hdd18"]
         self.assertEqual(assess(archive, "branch", "EL", "2025-01", 2024)["status"], "missing_hdd18")
+        archive.consumption['branch', 'EL', '2025-01'][0]['consumption'] = '100'
         archive.weather["region", "2025-01"]["hdd18"] = "2000"
         self.assertEqual(assess(archive, "branch", "EL", "2025-01", 2024)["status"], "extrapolated")
 
     def test_fixed_price_aggregate_requires_every_resource_and_unit(self):
-        metrics = {"EL": {"status": "assessed", "quantity": 200, "expected": 100, "unit": "kWh"}, "WATER": {"status": "assessed", "quantity": 0, "expected": 10, "unit": "m3"}}
+        metrics = {"EL": {"status": "assessed", "quantity": 100, "expected": 100, "unit": "kWh"}, "WATER": {"status": "assessed", "quantity": 10, "expected": 10, "unit": "m3"}}
         self.assertEqual(combined_index(metrics, ["EL", "WATER"], {"EL": 1, "WATER": 10}), 100)
         self.assertIsNone(combined_index(metrics, ["EL", "WATER"], {"EL": 1}))
         self.assertIsNone(combined_index(metrics, ["EL", "HEAT"], {"EL": 1, "HEAT": 1}))
@@ -106,6 +110,8 @@ class EfficiencyTests(unittest.TestCase):
         self.assertIsNone(combined_index(invalid, ["EL", "WATER"], {"EL": 1, "WATER": 1}))
         metrics["WATER"]["status"] = "extrapolated"
         self.assertIsNone(combined_index(metrics, ["EL", "WATER"], {"EL": 1, "WATER": 1}))
+        metrics['WATER'].update(status='assessed', quantity=0)
+        self.assertIsNone(combined_index(metrics, ['EL', 'WATER'], {'EL': 1, 'WATER': 1}))
 
     def test_seasonal_coverage_is_required(self):
         observations = [{"period": "2024-01", "days": 31, "quantity": 10}] * 12

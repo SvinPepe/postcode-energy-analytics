@@ -115,6 +115,12 @@ func (s efficiencyReadService) read(ctx context.Context, scope []string, branch,
 	if current == nil {
 		return result, nil
 	}
+	// A measured zero stays visible as an exact quantity, but cannot be a
+	// perfect efficiency score while #32's confirmation workflow is pending.
+	if current.Coverage == "complete" && current.Quantity != nil && *current.Quantity == 0 {
+		result.Status = "unconfirmed_zero"
+		return result, nil
+	}
 	model, err := fitEfficiencyModel(history, heating)
 	if err != nil {
 		result.Status = "insufficient_baseline"
