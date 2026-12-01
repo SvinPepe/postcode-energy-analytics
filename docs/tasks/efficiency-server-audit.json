@@ -1,0 +1,11 @@
+{
+  "archive_sha256": "58013e852f824820320d5749711c31ea7c655bfc1250ca8d786bfe3089b53dc2",
+  "export_sha256": "3b825162f18d1b5481518096b68d85234b37e51eef1097972e16fe1f72a23d63",
+  "source": "read_only_postgresql_monthly_usage_export",
+  "passed": true,
+  "reference_rows": 3536,
+  "export_rows": 3536,
+  "matched_rows": 3536,
+  "failure_counts": {},
+  "examples": []
+}
