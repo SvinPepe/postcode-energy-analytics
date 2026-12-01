@@ -8,8 +8,9 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { api, apiBlob, branchPath, number } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
+import CustomFields from './CustomFields.vue'
 
-const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink'])
+const props = defineProps(['branches', 'role', 'initialBranch', 'canAdminister', 'showWorkLink', 'catalog'])
 const emit = defineEmits(['open', 'openWorks', 'selectBranch', 'context'])
 const toast = useToast()
 
@@ -340,6 +341,8 @@ async function removePhoto(id) {
             </dd>
           </div>
         </dl>
+
+        <CustomFields :key="branchID" :branch="branchID" :role="role" :definitions="catalog?.custom_fields" />
 
         <div class="card-subgrid">
           <section class="sub-box" aria-label="Режим работы">

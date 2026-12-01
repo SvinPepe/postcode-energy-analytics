@@ -9,6 +9,92 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /admin/custom-field-definitions:
+    post:
+      operationId: createCustomFieldDefinition
+      summary: Создать параметр объекта (системный администратор)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FieldDefinition" }
+      responses:
+        "201":
+          description: Определение создано
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FieldDefinition" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "409": { $ref: "#/components/responses/Error409" }
+  /admin/custom-field-definitions/{field}:
+    put:
+      operationId: updateCustomFieldDefinition
+      summary: Изменить подпись параметра, сохранив существующий тип
+      parameters:
+        - { name: field, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, value_type]
+              properties:
+                label: { type: string, minLength: 1, maxLength: 160 }
+                value_type: { type: string, enum: [text, number, date, boolean] }
+      responses:
+        "200":
+          description: Подпись сохранена
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FieldDefinition" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+  /branches/{branch}/custom-fields:
+    get:
+      operationId: branchCustomFields
+      summary: Параметры и значения доступного объекта
+      parameters:
+        - { name: branch, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Все определения; null означает отсутствие значения
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/CustomFieldValue" } }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+  /branches/{branch}/custom-fields/{field}:
+    put:
+      operationId: saveCustomFieldValue
+      summary: Сохранить одно значение; сотрудник, ответственный или admin с доступом к объекту
+      parameters:
+        - { name: branch, in: path, required: true, schema: { type: string } }
+        - { name: field, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  oneOf: [{ type: string }, { type: number }, { type: boolean }, { type: "null" }]
+                  description: "Тип проверяется по определению. Число — десятичный текст до 64 знаков или JSON-число без экспоненты; дата ГГГГ-ММ-ДД. null очищает только значение. false, 0 и пустой текст сохраняются."
+      responses:
+        "200":
+          description: Сохранённое значение; числовой тип возвращается точным десятичным текстом
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CustomFieldValue" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
   /admin/assistant:
     get:
       operationId: assistantSettings
@@ -1592,6 +1678,17 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    CustomFieldValue:
+      type: object
+      additionalProperties: false
+      required: [field_id, label, value_type, value]
+      properties:
+        field_id: { type: string }
+        label: { type: string }
+        value_type: { type: string, enum: [text, number, date, boolean] }
+        value:
+          oneOf: [{ type: string }, { type: boolean }, { type: "null" }]
+          description: "Для number — точный десятичный текст, для text/date — строка, для boolean — да/нет. null — не задано."
     AssistantChat:
       type: object
       additionalProperties: false
