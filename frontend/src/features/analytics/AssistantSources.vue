@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import Button from 'primevue/button'
 import { api, formatTextNumbers, number } from '../../api'
+import SourceList from './SourceList.vue'
 const props = defineProps([
   'sources',
   'branches',
@@ -166,7 +167,7 @@ const actions = () =>
           </p></template
         >
         <template v-else-if="s.id === 'branches'"
-          ><p v-for="b in s.data" :key="b.branch_id">{{ b.name }}</p></template
+          ><SourceList :items="s.data" v-slot="{ item: b }"><p>{{ b.name }}</p></SourceList></template
         >
         <template v-else-if="s.id === 'network'"
           ><section v-for="(part, n) in networkParts(s)" :key="n">
@@ -174,7 +175,7 @@ const actions = () =>
             <p v-if="!part.data.usage?.length">
               За этот месяц расчётов нет. Это не означает нулевой расход.
             </p>
-            <p v-for="u in part.data.usage" :key="u.branch_id + u.resource_id">
+            <SourceList :items="part.data.usage || []" v-slot="{ item: u }"><p>
               <button
                 type="button"
                 class="quiet-button"
@@ -209,13 +210,13 @@ const actions = () =>
                 v-if="u.coverage !== 'complete' || u.cost_status !== 'complete'"
                 >Данные неполные.</span
               >
-            </p>
+            </p></SourceList>
             <p v-if="part.data.usage?.length">
               Отклонений: {{ part.data.alerts?.length || 0 }}.
             </p>
-            <p v-for="a in part.data.alerts" :key="a.alert_id">
+            <SourceList :items="part.data.alerts || []" v-slot="{ item: a }"><p>
               {{ branchName(a.branch_id) }}: {{ a.recommendation }}
-            </p>
+            </p></SourceList>
           </section></template
         >
       </details>
