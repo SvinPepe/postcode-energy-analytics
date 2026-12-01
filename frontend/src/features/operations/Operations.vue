@@ -28,6 +28,7 @@ const props = defineProps([
 const emit = defineEmits(["draft-used", "navigation-used", "context"]);
 const toast = useToast();
 const works = ref([]),
+  hasLoaded = ref(false),
   reminders = ref([]),
   contractors = ref([]),
   error = ref(""),
@@ -332,6 +333,7 @@ async function load() {
   page.value = Math.min(page.value, pageCount.value);
   reminders.value = notes;
   contractors.value = people;
+  hasLoaded.value = true;
   forms.value = Object.fromEntries(
     list.map((w) => [
       w.work_id,
@@ -550,7 +552,7 @@ onUnmounted(() =>
     </p>
   </section>
 
-  <div class="kpi-grid">
+  <div v-if="hasLoaded && (filtered.length || activeCount || lateWorks.length)" class="kpi-grid">
     <div class="kpi-card">
       <small>Работ по фильтру</small>
       <strong>{{ filtered.length }}</strong>
@@ -564,6 +566,10 @@ onUnmounted(() =>
       <strong>{{ lateWorks.length }}</strong>
     </div>
   </div>
+
+  <p v-else-if="hasLoaded && !error" class="muted" role="status">
+    По текущим фильтрам работ нет. Активных и просроченных: 0.
+  </p>
 
   <section class="panel ops-workspace">
     <Tabs v-model:value="view">
