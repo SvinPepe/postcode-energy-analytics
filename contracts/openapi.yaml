@@ -843,6 +843,43 @@ paths:
           $ref: '#/components/responses/Error400'
         "401":
           $ref: '#/components/responses/Error401'
+  /analytics/report-261fz:
+    get:
+      operationId: exportReport261FZ
+      summary: Выгрузка сводного отчёта по 261-ФЗ (ст. 13, 25) в XLSX или CSV
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+        - name: region_id
+          in: query
+          schema:
+            type: string
+        - name: section
+          in: query
+          schema:
+            type: string
+            enum: [all, summary, consumption, works]
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [xlsx, csv]
+      responses:
+        "200":
+          description: Файл отчёта 261-ФЗ по доступным объектам
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+            text/csv:
+              schema: { type: string }
+        "400":
+          $ref: '#/components/responses/Error400'
+        "401":
+          $ref: '#/components/responses/Error401'
   /usage:
     get:
       operationId: networkUsage

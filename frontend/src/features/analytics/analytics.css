@@ -8,6 +8,15 @@
 .overview-controls p {
   margin: 0;
 }
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.report-select {
+  min-width: 215px;
+}
 .overview-filters {
   display: grid;
   grid-template-columns: minmax(210px, 240px) minmax(220px, 280px) minmax(200px, 1fr);
