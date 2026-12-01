@@ -86,6 +86,26 @@ func TestEfficiencyReadsLiveUsageAndRejectsStaleMeterCoverage(t *testing.T) {
 	if result := read(); result.Status != "unconfirmed_zero" || result.Estimate != nil || result.Quantity == nil || *result.Quantity != "0" {
 		t.Fatalf("measured zero was lost or became a perfect score: %+v", result)
 	}
+	service.zeroConfirmed = func(ctx context.Context, branch, resource, period, calculation string) (bool, error) {
+		if branch != "branch" || resource != "EL" || period != "2025-01" {
+			t.Fatal("confirmation lookup escaped requested scope")
+		}
+		// A real lookup may use the same one-connection DB pool. This query also
+		// proves the input result set was closed before calling the adapter.
+		var liveID string
+		if err := db.QueryRowContext(ctx, "SELECT calculation_id FROM monthly_usage WHERE branch_id=$1 AND period=$2", branch, period).Scan(&liveID); err != nil {
+			return false, err
+		}
+		return calculation == "test-2025-01" && calculation == liveID, nil
+	}
+	if result := read(); result.Status != "confirmed_zero" || result.Estimate != nil || result.CalculationID != "test-2025-01" {
+		t.Fatalf("trusted zero confirmation was lost: %+v", result)
+	}
+	exec("UPDATE monthly_usage SET calculation_id='corrected-calculation' WHERE period='2025-01'")
+	if result := read(); result.Status != "unconfirmed_zero" || result.Estimate != nil {
+		t.Fatalf("stale confirmation was reused: %+v", result)
+	}
+	service.zeroConfirmed = nil
 	exec("UPDATE monthly_usage SET quantity=$1 WHERE period='2025-01'", *current.Quantity/2)
 	if _, err := service.read(ctx, []string{"branch"}, "foreign", "EL", "2025-01", 2024); !errors.Is(err, errEfficiencyScope) {
 		t.Fatalf("foreign branch accepted: %v", err)
