@@ -6,11 +6,12 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { api, money, number, shiftPeriod, unitLabel } from '../../api'
+import { api, compareDecimal, money, number, resourceTitle, shiftPeriod, unitLabel } from '../../api'
 import AppIcon from '../../components/AppIcon.vue'
 import { ariaSortState, buildVisiblePages, nextSortState, sortGlyphFor } from '../../tableUtils'
-import { indexSeverity } from '../network/networkMetrics'
 import BranchAnalytics from './BranchAnalytics.vue'
+import ResourceRatingDetails from './ResourceRatingDetails.vue'
+import { electricityAlertIndex, electricityDeviationLabel, loadElectricityDeviations } from './electricityDeviations'
 
 const props = defineProps(['branches', 'role', 'catalog', 'scopeId', 'initialContext'])
 const emit = defineEmits(['open', 'works', 'context'])
@@ -30,8 +31,9 @@ const mode = ref(
   ['quantity', 'per_m2', 'per_visitor'].includes(saved.mode) ? saved.mode : 'quantity',
 )
 const search = ref(saved.search || '')
-const sortKey = ref(typeof saved.sortKey === 'string' && saved.sortKey ? saved.sortKey : 'efficiency_index')
-const sortDir = ref(saved.sortDir === 'asc' ? 'asc' : 'desc')
+const savedSort = ['name', 'overrun', 'deviation', ...catalogResources.map((item) => item.resource_id)].includes(saved.sortKey)
+const sortKey = ref(savedSort ? saved.sortKey : 'overrun')
+const sortDir = ref(savedSort && saved.sortDir === 'asc' ? 'asc' : 'desc')
 const page = ref(1)
 const pageSize = 10
 
@@ -39,8 +41,12 @@ const result = ref(null),
   loading = ref(false),
   error = ref(''),
   updated = ref('')
+const deviations = ref({})
+const resourceReport = ref(null)
+const deviationError = ref(false)
 const detailBranch = ref(''),
   detailResource = ref('EL'),
+  detailView = ref('consumption'),
   drawerOpen = ref(false)
 
 let requestVersion = 0
@@ -113,18 +119,44 @@ function value(item) {
       : item.quantity
 }
 
-function rowOverrunRub(row) {
-  if (row.priority_rub != null) return Number(row.priority_rub)
-  const vals = (row.metrics || [])
-    .filter((m) => m.priority_rub != null)
-    .map((m) => Number(m.priority_rub))
-  if (!vals.length) return null
-  return vals.reduce((sum, v) => sum + v, 0)
+function overrunAssessment(row, electricity) {
+  const entries = row.metrics.map((metric) => {
+    // Both endpoints must describe the same measured volume and priced result.
+    const modeled = metric.resource_id === 'EL' && metric.cost_status === 'complete' &&
+      electricity?.excess_cost_rub != null &&
+      electricity.actual_kwh != null && metric.quantity != null &&
+      electricity.actual_cost_rub != null && metric.cost_rub != null &&
+      compareDecimal(electricity.actual_kwh, metric.quantity) === 0 &&
+      compareDecimal(electricity.actual_cost_rub, metric.cost_rub) === 0
+    const amount = modeled ? electricity.excess_cost_rub : metric.priority_rub
+    return { resourceId: metric.resource_id, amount, modeled }
+  }).filter((entry) => entry.amount != null)
+  const cents = entries.reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0)
+  return {
+    entries,
+    sum: entries.length ? cents / 100 : null,
+    positive: entries.filter((entry) => Number(entry.amount) > 0)
+      .sort((a, b) => Number(b.amount) - Number(a.amount)),
+  }
 }
+
+function electricityIndex(row) {
+  return deviations.value[row.branch_id]?.index ?? null
+}
+
+function resourceDeviationLabel(index) {
+  return index == null ? 'Нет полной оценки' : electricityDeviationLabel(index)
+}
+
+const assessedRows = computed(() => (result.value?.rows || []).map((row) => ({
+  ...row,
+  overrun: overrunAssessment(row, deviations.value[row.branch_id]),
+  rating: resourceReport.value?.objects[row.branch_id],
+})))
 
 const rows = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('ru')
-  return (result.value?.rows || []).filter(
+  return assessedRows.value.filter(
     (row) =>
       !term ||
       `${row.name} ${row.branch_id} ${row.address || ''} ${row.region_name || ''}`
@@ -135,8 +167,8 @@ const rows = computed(() => {
 
 function sortValue(row, key) {
   if (key === 'name') return row.name || ''
-  if (key === 'efficiency_index') return row.efficiency_index == null ? null : Number(row.efficiency_index)
-  if (key === 'overrun') return rowOverrunRub(row)
+  if (key === 'overrun') return row.overrun.sum
+  if (key === 'deviation') return row.rating?.index == null ? null : Number(row.rating.index)
   const m = metricById(row, key)
   const v = value(m)
   return v == null ? null : Number(v)
@@ -159,33 +191,26 @@ const sortedRows = computed(() => {
   })
 })
 
+const anomalies = computed(() =>
+  rows.value.filter((row) => Number(electricityIndex(row)) > electricityAlertIndex),
+)
 const topProblems = computed(() =>
-  [...rows.value]
-    .filter((row) => (row.efficiency_index != null && Number(row.efficiency_index) > 100) || (rowOverrunRub(row) || 0) > 0)
-    .sort((a, b) => {
-      const ae = a.efficiency_index == null ? -1 : Number(a.efficiency_index)
-      const be = b.efficiency_index == null ? -1 : Number(b.efficiency_index)
-      if (ae !== be) return be - ae
-      return (rowOverrunRub(b) || 0) - (rowOverrunRub(a) || 0) || a.name.localeCompare(b.name, 'ru')
-    })
-    .slice(0, 5),
+  [...anomalies.value].sort((a, b) =>
+    Number(electricityIndex(b)) - Number(electricityIndex(a)) || a.name.localeCompare(b.name, 'ru'),
+  ).slice(0, 5),
 )
-
-const assessedCount = computed(() => rows.value.filter((r) => r.efficiency_index != null).length)
-const anomalyCount = computed(
-  () => rows.value.filter((r) => r.efficiency_index != null && Number(r.efficiency_index) > 120).length,
-)
+const assessedCount = computed(() => rows.value.filter((row) => electricityIndex(row) != null).length)
 const totalOverrun = computed(() => {
-  let sum = 0
+  let cents = 0
   let count = 0
   for (const row of rows.value) {
-    const v = rowOverrunRub(row)
+    const v = row.overrun.sum
     if (v != null) {
-      sum += v
+      cents += Math.round(v * 100)
       count += 1
     }
   }
-  return { sum: count ? sum : null, count }
+  return { sum: count ? cents / 100 : null, count }
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(sortedRows.value.length / pageSize)))
@@ -200,9 +225,10 @@ const pageRangeText = computed(() => {
 })
 const visiblePages = computed(() => buildVisiblePages(page.value, pageCount.value))
 
-const detailRow = computed(() =>
-  rows.value.find((r) => r.branch_id === detailBranch.value) ||
-  result.value?.rows?.find((r) => r.branch_id === detailBranch.value),
+const detailRow = computed(() => assessedRows.value.find((row) => row.branch_id === detailBranch.value))
+const detailOverrunBasis = computed(() =>
+  detailRow.value?.overrun.entries.find((entry) => entry.resourceId === detailResource.value)?.modeled
+    ? 'modeled' : 'comparison',
 )
 
 const visitorPlural = new Intl.PluralRules('ru')
@@ -248,13 +274,20 @@ async function load() {
   const query = new URLSearchParams({ period: period.value })
   if (region.value) query.set('region_id', region.value)
   try {
-    const data = await api('/analytics/overview?' + query)
+    const [data, estimates, rating] = await Promise.all([
+      api('/analytics/overview?' + query),
+      loadElectricityDeviations(period.value).catch(() => null),
+      api('/analytics/resource-rating?' + new URLSearchParams({ period: period.value })).catch(() => null),
+    ])
     if (version !== requestVersion) return
     if (region.value && !data.regions.some((r) => r.id === region.value)) {
       region.value = ''
       return
     }
     result.value = data
+    deviations.value = estimates || {}
+    deviationError.value = estimates === null
+    resourceReport.value = rating
     updated.value = new Intl.DateTimeFormat('ru-RU', {
       hour: '2-digit',
       minute: '2-digit',
@@ -327,9 +360,21 @@ function formatMetric(item) {
 }
 
 function openDetail(branchId, resourceId) {
+  detailView.value = 'consumption'
   detailBranch.value = branchId
   detailResource.value = resourceId || resources.value[0]?.resource_id || 'EL'
   drawerOpen.value = true
+}
+
+function openResourceRating(branchId) {
+  detailView.value = 'rating'
+  detailBranch.value = branchId
+  detailResource.value = ''
+  drawerOpen.value = true
+}
+
+function openOverrun(row) {
+  openDetail(row.branch_id, row.overrun.positive[0]?.resourceId || 'EL')
 }
 
 function openBranchMetering(branchId) {
@@ -436,28 +481,33 @@ function signed(val) {
         <small>Отделений в выборке</small>
         <strong>{{ rows.length }} <span v-if="rows.length !== result.rows.length" class="kpi-sub">из {{ result.rows.length }}</span></strong>
       </div>
-      <div class="kpi-card" :class="{ 'kpi-danger': anomalyCount > 0 }">
-        <small>Оценка ЭЭ · индекс &gt; 120</small>
-        <strong>{{ anomalyCount }} <span class="kpi-sub">из {{ assessedCount }} оц.</span></strong>
+      <div class="kpi-card" :class="{ 'kpi-danger': anomalies.length > 0 }">
+        <small>Расход электричества выше ожидаемого более чем на 20%</small>
+        <strong>{{ assessedCount ? anomalies.length : '—' }} <span v-if="assessedCount" class="kpi-sub">из {{ assessedCount }} оценённых</span></strong>
+        <small v-if="assessedCount < rows.length">Оценены {{ assessedCount }} из {{ rows.length }} объектов</small>
       </div>
       <div class="kpi-card" :class="{ 'kpi-warning': totalOverrun.sum && totalOverrun.sum > 0 }">
-        <small>Оценка перерасхода · {{ result.period }}</small>
+        <small>Оценка перерасхода по ресурсам · {{ result.period }}</small>
         <strong>{{
           totalOverrun.sum === null
             ? 'Нет полной оценки'
             : money(totalOverrun.sum)
         }}</strong>
+        <small v-if="totalOverrun.count">Сумма доступных оценок по {{ totalOverrun.count }} из {{ rows.length }} объектов</small>
       </div>
     </div>
 
-    <section v-if="topProblems.length" class="panel top5-panel" aria-label="ТОП-5 проблемных отделений">
+    <section v-if="rows.length" class="panel top5-panel" aria-label="Отклонения от ожидаемого расхода">
       <div class="top5-head">
         <div>
-          <h3>ТОП-5 по индексу энергоэффективности</h3>
-          <p class="muted">Объекты с наибольшим отклонением от ориентира в текущей выборке</p>
+          <h3>Отклонения от ожидаемого расхода</h3>
+          <p class="muted">До пяти объектов, где расход электричества выше ожидаемого более чем на 20%. Ориентир учитывает историю объекта, отопление, погоду и режим работы.</p>
         </div>
       </div>
-      <div class="top5-grid">
+      <p v-if="deviationError" class="muted">Не удалось загрузить отклонения. Нажмите «Обновить», чтобы повторить.</p>
+      <p v-else-if="!assessedCount" class="muted">Недостаточно данных для оценки объектов в выборке.</p>
+      <p v-else-if="!topProblems.length" class="muted">Среди оценённых объектов нет превышений более чем на 20%.</p>
+      <div v-else class="top5-grid">
         <button
           v-for="(item, idx) in topProblems"
           :key="item.branch_id"
@@ -468,16 +518,14 @@ function signed(val) {
           <div class="top5-card-top">
             <span class="top5-rank">#{{ idx + 1 }}</span>
             <Tag
-              v-if="item.efficiency_index != null"
-              :value="number(item.efficiency_index)"
-              :severity="indexSeverity(item.efficiency_index)"
+              :value="electricityDeviationLabel(electricityIndex(item))"
+              severity="danger"
             />
           </div>
           <strong class="top5-name">{{ item.name }}</strong>
           <small class="top5-meta">{{ item.address || item.region_name || item.branch_id }}</small>
           <div class="top5-foot">
-            <span v-if="(rowOverrunRub(item) || 0) > 0" class="top5-money">+{{ money(rowOverrunRub(item)) }}</span>
-            <span v-else class="top5-cta">Открыть разбор →</span>
+            <span class="top5-cta">Разобрать расход →</span>
           </div>
         </button>
       </div>
@@ -486,16 +534,17 @@ function signed(val) {
     <section class="panel ranking-panel" :aria-busy="loading">
       <div class="ranking-intro">
         <div>
-          <p><b>Единый рейтинг отделений</b> · <span class="muted">по умолчанию отсортировано по индексу энергоэффективности (EL)</span></p>
-          <small>
-            Нажмите на заголовок столбца для сортировки или на число расхода для разбора причин перерасхода.
+          <p><b>Рейтинг отделений</b></p>
+          <small id="ranking-comparison">
+            Процент сравнивает общий расход объекта с ожидаемым. Сумма показывает оценку перерасхода в рублях.
+            Нажмите на процент или сумму, чтобы увидеть расчёт.
           </small>
         </div>
-        <span class="count-pill">{{ sortedRows.length }}</span>
+        <p v-if="!resourceReport" class="muted" role="status">Не удалось загрузить отклонения по всем ресурсам. Нажмите «Обновить», чтобы повторить.</p>
       </div>
 
       <div class="table-wrap">
-        <table class="resource-table" aria-label="Рейтинг отделений">
+        <table class="resource-table" aria-label="Рейтинг отделений" aria-describedby="ranking-comparison">
           <thead>
             <tr>
               <th scope="col" class="rank-col">#</th>
@@ -503,17 +552,6 @@ function signed(val) {
                 <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'name' }" @click="toggleSort('name')">
                   <span>Отделение</span>
                   <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('name') }}</span>
-                </button>
-              </th>
-              <th scope="col" class="index-column" :aria-sort="ariaSortFor('efficiency_index')">
-                <button
-                  type="button"
-                  class="th-sort-btn"
-                  :class="{ active: sortKey === 'efficiency_index' }"
-                  @click="toggleSort('efficiency_index')"
-                >
-                  <span>Индекс ЭЭ <small>ориентир 100</small></span>
-                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('efficiency_index') }}</span>
                 </button>
               </th>
               <th
@@ -528,8 +566,19 @@ function signed(val) {
                   :class="{ active: sortKey === resource.resource_id }"
                   @click="toggleSort(resource.resource_id)"
                 >
-                  <span>{{ resource.name }} <small>{{ unit(resource) }}</small></span>
+                  <span>{{ resource.name }} <small>{{ mode === 'quantity' ? `Факт, ${unit(resource)}` : unit(resource) }}</small></span>
                   <span class="sort-glyph" aria-hidden="true">{{ sortGlyph(resource.resource_id) }}</span>
+                </button>
+              </th>
+              <th scope="col" class="deviation-column" :aria-sort="ariaSortFor('deviation')">
+                <button
+                  type="button"
+                  class="th-sort-btn"
+                  :class="{ active: sortKey === 'deviation' }"
+                  @click="toggleSort('deviation')"
+                >
+                  <span>К ожидаемому расходу <small>По всем ресурсам, %</small></span>
+                  <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('deviation') }}</span>
                 </button>
               </th>
               <th scope="col" class="priority-column" :aria-sort="ariaSortFor('overrun')">
@@ -539,7 +588,7 @@ function signed(val) {
                   :class="{ active: sortKey === 'overrun' }"
                   @click="toggleSort('overrun')"
                 >
-                  <span>Перерасход <small>₽ за месяц</small></span>
+                  <span>Оценка перерасхода, ₽ <small>За выбранный месяц</small></span>
                   <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('overrun') }}</span>
                 </button>
               </th>
@@ -575,19 +624,6 @@ function signed(val) {
                   {{ attendanceTitle(row.attendance) }}<template v-if="row.attendance?.context"> · {{ row.attendance.context }}</template>
                 </small>
               </td>
-              <td class="index-column" :class="{ 'col-sorted': sortKey === 'efficiency_index' }">
-                <button
-                  v-if="row.efficiency_index != null"
-                  type="button"
-                  class="index-pill-btn"
-                  :disabled="loading"
-                  :aria-label="`${row.name}: индекс ЭЭ ${number(row.efficiency_index)}`"
-                  @click="openDetail(row.branch_id, 'EL')"
-                >
-                  <Tag :value="number(row.efficiency_index)" :severity="indexSeverity(row.efficiency_index)" />
-                </button>
-                <span v-else class="missing-value">—</span>
-              </td>
               <td
                 v-for="resource in resources"
                 :key="resource.resource_id"
@@ -613,11 +649,37 @@ function signed(val) {
                   сверка
                 </small>
               </td>
+              <td class="deviation-column" :class="{ 'col-sorted': sortKey === 'deviation' }">
+                <button
+                  v-if="row.rating?.resources.length"
+                  type="button"
+                  class="quantity-button"
+                  :aria-label="`${row.name} · ${resourceDeviationLabel(row.rating.index)} · разбор по ресурсам`"
+                  @click="openResourceRating(row.branch_id)"
+                >
+                  {{ resourceDeviationLabel(row.rating.index) }}
+                </button>
+                <span v-else class="missing-value">—</span>
+                <small v-if="Number(row.rating?.index) >= 200">×{{ number(Number(row.rating.index) / 100) }}</small>
+              </td>
               <td class="priority-column" :class="{ 'col-sorted': sortKey === 'overrun' }">
-                <strong v-if="rowOverrunRub(row) !== null" class="priority-money" :class="{ 'is-excess': rowOverrunRub(row) > 0 }">
-                  {{ money(rowOverrunRub(row)) }}
-                </strong>
+                <button
+                  v-if="row.overrun.sum > 0"
+                  type="button"
+                  class="priority-money is-excess quantity-button overrun-link"
+                  :aria-label="`${row.name}: разобрать оценку ${money(row.overrun.sum)}`"
+                  @click="openOverrun(row)"
+                >
+                  {{ row.overrun.positive.length === 1 ? `${resourceTitle(row.overrun.positive[0].resourceId)} · ` : '' }}{{ money(row.overrun.sum) }}
+                </button>
+                <strong v-else-if="row.overrun.sum !== null" class="priority-money">{{ money(row.overrun.sum) }}</strong>
                 <span v-else class="missing-value">Нет оценки</span>
+                <small v-if="row.overrun.positive.length === 1">
+                  {{ row.overrun.positive[0].modeled ? 'С учётом погоды и режима' : 'По истории или аналогам' }}
+                </small>
+                <small v-for="item in row.overrun.positive.length > 1 ? row.overrun.positive : []" :key="item.resourceId">
+                  {{ resourceTitle(item.resourceId) }} · {{ money(item.amount) }}<template v-if="item.modeled"> · с учётом условий</template>
+                </small>
               </td>
               <td class="action-col">
                 <button
@@ -690,7 +752,7 @@ function signed(val) {
     <section class="weather-section" aria-label="Погодный контекст">
       <div class="weather-title">
         <h2>Погодный контекст · {{ result.period }}</h2>
-        <small>Справочная информация: погода и посещаемость не изменяют детектор и рейтинг автоматически.</small>
+        <small>Погода учитывается в прогнозе расхода электричества для объектов с достаточной историей.</small>
       </div>
       <div v-if="result.weather.length" class="weather-grid">
         <article v-for="weather in result.weather" :key="weather.region_id" class="panel weather-card">
@@ -745,35 +807,57 @@ function signed(val) {
       :header="detailRow ? `${detailRow.name}` : 'Разбор отделения'"
     >
       <div v-if="detailBranch" class="drawer-body">
-        <div class="drawer-subbar">
-          <div class="drawer-resource-pills" role="group" aria-label="Ресурс разбора">
-            <button
-              v-for="r in resources"
-              :key="r.resource_id"
-              type="button"
-              class="resource-chip compact"
-              :aria-pressed="detailResource === r.resource_id"
-              @click="detailResource = r.resource_id"
-            >
-              {{ r.name }}
-            </button>
-          </div>
-          <Button
-            type="button"
-            label="Открыть учёт"
-            severity="secondary"
-            size="small"
-            @click="openBranchMetering(detailBranch)"
+        <template v-if="detailView === 'rating'">
+          <ResourceRatingDetails
+            v-if="detailRow?.rating && resourceReport"
+            :rating="detailRow.rating"
+            :baseline-year="resourceReport.baseline_year"
+            :reference-prices="resourceReport.reference_prices"
           />
-        </div>
-        <BranchAnalytics
-          :key="`${detailBranch}:${detailResource}:${result.period}`"
-          :branch="detailBranch"
-          :role="role"
-          :initial-period="result.period"
-          :resource-id="detailResource"
-          @works="handleWorksRedirect"
-        />
+          <p v-else class="muted">Нет данных для разбора по ресурсам.</p>
+        </template>
+        <template v-else>
+          <div class="drawer-subbar">
+            <div class="drawer-resource-pills" role="group" aria-label="Ресурс разбора">
+              <button
+                v-for="r in resources"
+                :key="r.resource_id"
+                type="button"
+                class="resource-chip compact"
+                :aria-pressed="detailResource === r.resource_id"
+                @click="detailResource = r.resource_id"
+              >
+                {{ r.name }}
+              </button>
+            </div>
+            <Button
+              type="button"
+              label="Открыть учёт"
+              severity="secondary"
+              size="small"
+              @click="openBranchMetering(detailBranch)"
+            />
+          </div>
+          <section v-if="detailRow?.overrun.sum > 0" class="drawer-overrun" aria-label="Оценка перерасхода по объекту">
+            <p>Оценка перерасхода по ресурсам <strong>{{ money(detailRow.overrun.sum) }}</strong></p>
+            <ul>
+              <li v-for="item in detailRow.overrun.positive" :key="item.resourceId">
+                <button type="button" class="resource-chip compact" :aria-pressed="detailResource === item.resourceId" @click="detailResource = item.resourceId">
+                  {{ resourceTitle(item.resourceId) }} · {{ money(item.amount) }}
+                </button>
+              </li>
+            </ul>
+          </section>
+          <BranchAnalytics
+            :key="`${detailBranch}:${detailResource}:${result.period}`"
+            :branch="detailBranch"
+            :role="role"
+            :initial-period="result.period"
+            :resource-id="detailResource"
+            :overrun-basis="detailOverrunBasis"
+            @works="handleWorksRedirect"
+          />
+        </template>
       </div>
     </Drawer>
   </template>

@@ -132,9 +132,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.top5-money {
-  color: var(--danger-ink);
-}
 .top5-cta {
   color: var(--accent);
 }
@@ -179,19 +176,6 @@
 .ranking-intro p {
   margin: 0 0 4px;
   font-size: 14px;
-}
-.count-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: var(--blue-soft);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 700;
 }
 .resource-table {
   width: 100%;
@@ -254,18 +238,6 @@
   padding: 5px 8px;
   font-size: 12.5px;
   white-space: nowrap;
-}
-.index-column {
-  min-width: 76px;
-}
-.index-pill-btn {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.index-pill-btn:hover {
-  filter: brightness(0.95);
 }
 .col-sorted {
   background: rgba(240, 244, 255, .55);
@@ -350,6 +322,13 @@
 .priority-column {
   min-width: 108px;
 }
+.deviation-column {
+  min-width: 105px;
+}
+.deviation-column .quantity-button {
+  text-align: left;
+  white-space: normal;
+}
 .priority-money {
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
@@ -358,6 +337,7 @@
 .priority-money.is-excess {
   color: var(--danger-ink);
 }
+.overrun-link { border-bottom-color: currentColor; }
 .rank-number {
   width: 28px;
   height: 28px;
@@ -461,6 +441,22 @@
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 14px;
+}
+.drawer-overrun {
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+.drawer-overrun p { margin: 0 0 8px; }
+.drawer-overrun strong { margin-inline-start: 4px; }
+.drawer-overrun ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .drawer-subbar {
   display: flex;

@@ -1,0 +1,28 @@
+[
+  {
+    "branch_id": "OPS-24-011",
+    "resource_id": "EL",
+    "period": "2026-10",
+    "status": "assessed",
+    "quantity": "2584.2",
+    "unit": "kWh",
+    "expected_quantity": "2519.7212974639247",
+    "index": "102.56",
+    "baseline_year": 2024,
+    "factors": ["days", "open_hours", "visitors", "cdd22", "hdd18"],
+    "heating_balance_c": null
+  },
+  {
+    "branch_id": "NET-16-KZN-OPS-02",
+    "resource_id": "EL",
+    "period": "2026-10",
+    "status": "unconfirmed_zero",
+    "quantity": "0",
+    "unit": "kWh",
+    "expected_quantity": null,
+    "index": null,
+    "baseline_year": 2024,
+    "factors": [],
+    "heating_balance_c": null
+  }
+]
