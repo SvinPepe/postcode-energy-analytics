@@ -54,3 +54,16 @@ func TestAssistantPageTerritoryNarrowsServerScope(t *testing.T) {
 		t.Fatal("foreign object accepted")
 	}
 }
+
+func TestAssistantBranchSearchUsesNameAndCode(t *testing.T) {
+	rows := []registry.Branch{{ID: "NET-66-EKB-SORT-01", Name: "Сортировочный центр Екатеринбург №01"}, {ID: "NET-66-EKB-SORT-02", Name: "Сортировочный центр Екатеринбург №02"}, {ID: "NET-66-NTG-SORT-01", Name: "Сортировочный центр Нижний Тагил №01"}}
+	for _, q := range []string{"Екатеринбург №01", "NET-66-EKB-SORT-01", "центр екатеринбург 01"} {
+		found := searchAssistantBranches(rows, q)
+		if len(found) != 1 || found[0].ID != rows[0].ID {
+			t.Fatalf("%q: %+v", q, found)
+		}
+	}
+	if len(searchAssistantBranches(rows, "несуществующий")) != 0 {
+		t.Fatal("unknown object was substituted")
+	}
+}

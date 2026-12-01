@@ -3,11 +3,35 @@ package api
 import (
 	"context"
 	"slices"
+	"strings"
+	"unicode"
 
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/registry"
 )
+
+func searchAssistantBranches(rows []registry.Branch, query string) []registry.Branch {
+	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	result := []registry.Branch{}
+	if len(words) == 0 {
+		return result
+	}
+	for _, row := range rows {
+		text := strings.ToLower(row.Name + " " + row.ID)
+		matches := true
+		for _, word := range words {
+			if !strings.Contains(text, word) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			result = append(result, row)
+		}
+	}
+	return result
+}
 
 type assistantPageContext struct {
 	Section    string `json:"section"`

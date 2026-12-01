@@ -254,8 +254,12 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 			BranchID   string `json:"branch_id"`
 			ResourceID string `json:"resource_id"`
 			Period     string `json:"period"`
+			Search     string `json:"search"`
 		}
 		if strictArguments(arguments, &args) != nil {
+			return assistant.Source{}, metering.ErrInvalid
+		}
+		if len([]rune(args.Search)) > 120 || (args.Search != "" && name != "branches") {
 			return assistant.Source{}, metering.ErrInvalid
 		}
 		selectedKey := k
@@ -277,10 +281,13 @@ func (s Server) askAssistant(ctx context.Context, actor registry.Actor, r *http.
 		switch name {
 		case "branches":
 			ids := actor.BranchIDs
-			if namedChat && p.Context.filtered() {
+			if namedChat && p.Context.filtered() && args.Search == "" {
 				ids = pageIDs
 			}
 			list, err := s.Registry.Branches(toolCtx, ids, registry.BranchFilter{})
+			if args.Search != "" {
+				list = searchAssistantBranches(list, args.Search)
+			}
 			return assistant.Source{ID: name, Title: "Доступные отделения", Data: list}, err
 		case "network":
 			ids := actor.BranchIDs
