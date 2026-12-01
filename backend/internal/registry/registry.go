@@ -213,6 +213,7 @@ const (
 	Explain    Action = "explain"
 	Record     Action = "record"
 	Request    Action = "request"
+	Clarify    Action = "clarify"
 	Assign     Action = "assign"
 	Perform    Action = "perform_work"
 	PlanWork   Action = "plan_work"
@@ -233,6 +234,8 @@ func (a Actor) Allows(action Action, branch string) bool {
 		return a.Role == "employee" || a.Role == "branch_manager"
 	case Request, Explain:
 		return a.Role == "regional_manager" || a.Role == "city_manager"
+	case Clarify:
+		return a.Role == "regional_manager" || a.Role == "city_manager" || a.Role == "branch_manager"
 	case Assign:
 		return a.Role == "operations"
 	case Perform:

@@ -269,6 +269,7 @@ func seedNetworkAccounts(ctx context.Context, client db.Client) error {
 		{"network-regional", "regional_manager", "66", "", ""},
 		{"network-city", "city_manager", "66", "66-ekb", ""},
 		{"network-facility", "branch_manager", "66", "66-ekb", networkBranch},
+		{"network-employee", "employee", "", "", networkBranch},
 		{"network-operations", "operations", "66", "", ""},
 	}
 	for _, account := range accounts {
