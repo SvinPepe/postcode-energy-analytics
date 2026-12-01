@@ -128,8 +128,8 @@ const statuses = {
   incomplete_quantity: 'Расход не подтверждён',
 }
 const clarificationStatusTitles = {
-  open: 'Ожидает сверки в ОПС',
-  confirmed_zero: 'Ноль подтверждён ОПС',
+  open: 'Ожидает сверки сотрудником объекта',
+  confirmed_zero: 'Нулевой расход подтверждён сотрудником объекта',
   confirmed_context: 'Пояснение сохранено',
   reading_updated: 'Показания обновлены',
   escalated: 'Передано в эксплуатацию',
@@ -177,7 +177,7 @@ function calculationLabel(item) {
   const issue = calculationIssue(item)
   if (issue) return issue
   if (item.period === period.value && currentClarification.value?.status === 'confirmed_zero') {
-    return 'Ноль подтверждён ОПС'
+    return 'Нулевой расход подтверждён сотрудником объекта'
   }
   return 'Полные данные'
 }
@@ -538,7 +538,7 @@ function download() {
       <div>
         <h2>Сверка и уточнение данных</h2>
         <p class="reading-help">
-          Обрабатывается сотрудником или руководителем ОПС без вызова службы эксплуатации; при неисправности счётчика передайте заявку в эксплуатацию.
+          Обрабатывается сотрудником или руководителем объекта без вызова службы эксплуатации; при неисправности счётчика передайте заявку в эксплуатацию.
         </p>
       </div>
     </div>
@@ -580,7 +580,7 @@ function download() {
         @submit.prevent="submitClarification({ resource_id: resource, period }, clarifyDraft.action, clarifyDraft.note)"
       >
         <label>
-          {{ clarifyDraft.action === 'confirm_zero' ? 'Причина нулевого расхода (например, закрытие/простой ОПС)' : 'Комментарий для службы эксплуатации' }}
+          {{ clarifyDraft.action === 'confirm_zero' ? 'Причина нулевого расхода (например, закрытие/простой объекта)' : 'Комментарий для службы эксплуатации' }}
           <InputText v-model="clarifyDraft.note" maxlength="1000" :required="clarifyDraft.action === 'confirm_zero'" placeholder="Опишите причину…" />
         </label>
         <div class="clarify-form-actions">
@@ -648,7 +648,7 @@ function download() {
         <label>
           {{
             clarifyDraft.action === 'confirm_zero'
-              ? 'Почему расход равен 0 (простой/закрытие ОПС)'
+              ? 'Почему расход равен 0 (простой/закрытие объекта)'
               : clarifyDraft.action === 'confirm_context'
                 ? 'Причина изменения расхода (ремонт, новые помещения, оборудование)'
                 : 'Что неисправно / что проверить службе эксплуатации'
@@ -862,7 +862,7 @@ function download() {
 
     <p v-if="loadError" class="notice notice-error" role="alert">{{ loadError }}</p>
     <p v-else-if="loading" class="reading-help" role="status">Загружаем расчёт…</p>
-    <p v-else-if="!resources.length">У отделения пока нет приборов учёта.</p>
+    <p v-else-if="!resources.length">У объекта пока нет приборов учёта.</p>
     <p v-else-if="!period">Выберите расчётный месяц.</p>
     <template v-else>
       <MonthlyTrendChart

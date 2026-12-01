@@ -140,7 +140,7 @@ func (s Server) assistantTools(a registry.Actor) []any {
 	for _, name := range []string{"branches", "network"} {
 		description := "Найти доступный объект и его идентификатор. Необязательный search ищет слова по названию, адресу и коду в пределах прав пользователя. Для вопроса о названном объекте сначала используй search; при неоднозначности уточни объект."
 		if name == "network" {
-			description = "Расход и отклонения доступных отделений. Необязательные branch_id, resource_id и period меняют область проверки. Если на странице нет выбранного ресурса, проверяются все ресурсы; без отделения — все доступные. Используй для общего обзора."
+			description = "Расход и отклонения доступных объектов. Необязательные branch_id, resource_id и period меняют область проверки. Если на странице нет выбранного ресурса, проверяются все ресурсы; без объекта — все доступные. Используй для общего обзора."
 		}
 		properties := map[string]any{}
 		if name == "branches" {
@@ -207,7 +207,7 @@ func (s Server) proposeAssistantAction(ctx context.Context, a registry.Actor, r 
 		p.BranchID = r.PathValue("branch")
 	}
 	if !slices.Contains(a.BranchIDs, p.BranchID) {
-		return src, HTTPError{403, "Нет доступа к отделению"}
+		return src, HTTPError{403, "Нет доступа к объекту"}
 	}
 	draft := assistant.Action{Owner: a.UserID, Authority: assistantAuthority(a, r), Kind: name, BranchID: p.BranchID, WorkID: p.WorkID, Title: p.Title}
 	if name == "prepare_work" {
@@ -309,7 +309,7 @@ func (s Server) confirmAssistantAction(ctx context.Context, a registry.Actor, r 
 	}
 	if !slices.Contains(a.BranchIDs, draft.BranchID) {
 		s.AIActions.Finish(draft.ID, a.UserID, nil, assistant.ErrAccess)
-		return nil, HTTPError{403, "Нет доступа к отделению"}
+		return nil, HTTPError{403, "Нет доступа к объекту"}
 	}
 	if draft.Status == "applied" {
 		return draft, nil

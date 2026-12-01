@@ -88,12 +88,12 @@ func (s Database) Compare(ctx context.Context, current metering.Calculation) (Co
 		}
 	}
 	if typeID == "" {
-		comparison.PeerReason = "Групповое сравнение недоступно: не указан тип отделения."
+		comparison.PeerReason = "Групповое сравнение недоступно: не указан тип объекта."
 		return comparison, nil
 	}
 	scope, _ := ctx.Value(branchScopeKey{}).([]string)
 	if len(scope) == 0 {
-		comparison.PeerReason = "Групповое сравнение недоступно: нет разрешённой группы отделений."
+		comparison.PeerReason = "Групповое сравнение недоступно: нет разрешённой группы объектов."
 		return comparison, nil
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.branch_id,b.area_m2::text
@@ -153,7 +153,7 @@ func (s Database) Compare(ctx context.Context, current metering.Calculation) (Co
 	if len(comparison.CurrentPeers) < minPeers {
 		comparison.PeerReason = fmt.Sprintf("Для группового сравнения нужны %d аналога того же региона и типа с полными данными за два месяца; доступно %d. Группа не расширялась.", minPeers, len(comparison.CurrentPeers))
 		if comparison.PreviousQuantity == nil {
-			comparison.PeerReason += " Нет полного расхода выбранного отделения за предыдущий месяц."
+			comparison.PeerReason += " Нет полного расхода выбранного объекта за предыдущий месяц."
 		}
 	}
 	return comparison, nil

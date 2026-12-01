@@ -95,7 +95,7 @@ func (s Store) SetBranchAccess(ctx context.Context, user string, branches []stri
 		return AdminUser{}, err
 	}
 	if !account.AccessEditable {
-		return AdminUser{}, fmt.Errorf("%w: область системного администратора включает все ОПС", ErrConflict)
+		return AdminUser{}, fmt.Errorf("%w: область системного администратора включает все объекты", ErrConflict)
 	}
 	// Comparing the count also detects duplicate branch IDs.
 	var count int

@@ -47,7 +47,7 @@ function widthPct(val) {
       </div>
       <slot name="controls" />
     </div>
-    <div class="hbar-list" role="list" :aria-label="title || 'Сравнение отделений'">
+    <div class="hbar-list" role="list" :aria-label="title || 'Сравнение объектов'">
       <button
         v-for="(item, index) in sorted"
         :key="item.id"

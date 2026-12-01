@@ -5,7 +5,7 @@ import { api } from '../../api'
 
 const props = defineProps(['catalog', 'refreshDirectory'])
 const catalogs = [
-  ['branch_types', 'Типы отделений'],
+  ['branch_types', 'Типы объектов'],
   ['equipment_types', 'Типы оборудования'],
   ['resources', 'Ресурсы'],
   ['work_types', 'Виды работ'],

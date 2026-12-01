@@ -81,7 +81,7 @@ const statusSeverities = {
 };
 
 const scopeOptions = computed(() => [
-  { branch_id: "__all__", name: "Все доступные отделения" },
+  { branch_id: "__all__", name: "Все доступные объекты" },
   ...(props.branches || []),
 ]);
 const statusOptions = computed(() => [
@@ -554,7 +554,7 @@ onUnmounted(() =>
           optionValue="branch_id"
           filter
           :filterFields="['name', 'branch_id', 'address']"
-          filterPlaceholder="Найти отделение или адрес"
+          filterPlaceholder="Найти объект или адрес"
           aria-label="Область просмотра"
           @change="selected = null; plan.contractor_id = ''"
         />
@@ -571,7 +571,7 @@ onUnmounted(() =>
       </div>
       <label>
         Поиск
-        <InputText v-model="query" placeholder="Работа, отделение, адрес, исполнитель" />
+        <InputText v-model="query" placeholder="Работа, объект, адрес, исполнитель" />
       </label>
       <div class="ops-toolbar-actions">
         <Button
@@ -590,7 +590,7 @@ onUnmounted(() =>
       </div>
     </div>
     <p v-if="canPlan && !scope" class="muted ops-hint">
-      Выберите конкретное отделение в «Области просмотра», чтобы запланировать работу.
+      Выберите конкретный объект в «Области просмотра», чтобы запланировать работу.
     </p>
   </section>
 
@@ -655,7 +655,7 @@ onUnmounted(() =>
           </div>
 
           <p v-if="!sortedJournal.length" class="muted">
-            Работ по выбранным фильтрам нет. Измените отделение, статус или поиск.
+            Работ по выбранным фильтрам нет. Измените объект, статус или поиск.
           </p>
           <div v-else class="ops-table-wrap" tabindex="0" aria-label="Журнал работ">
             <table class="ops-table">
@@ -670,7 +670,7 @@ onUnmounted(() =>
                   </th>
                   <th scope="col" :aria-sort="ariaSortFor('branch')">
                     <button type="button" class="th-sort-btn" :class="{ active: sortKey === 'branch' }" @click="toggleSort('branch')">
-                      <span>Отделение</span>
+                      <span>Объект</span>
                       <span class="sort-glyph" aria-hidden="true">{{ sortGlyph('branch') }}</span>
                     </button>
                   </th>
@@ -708,7 +708,7 @@ onUnmounted(() =>
                       {{ w.title || "Проверка расхода" }}
                     </button>
                     <small v-if="workTypeName(w.work_type) || isLocalWork(w)" class="ops-sub">
-                      {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> · </template><template v-if="isLocalWork(w)">силами ОПС</template>
+                      {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> · </template><template v-if="isLocalWork(w)">силами сотрудников объекта</template>
                     </small>
                   </td>
                   <td class="ops-branch-col">
@@ -746,7 +746,7 @@ onUnmounted(() =>
               <select v-model="sortKey" @change="sortDir = 'asc'">
                 <option value="urgency">По срочности</option>
                 <option value="title">По названию</option>
-                <option value="branch">По отделению</option>
+                <option value="branch">По объекту</option>
                 <option value="assignee">По исполнителю</option>
                 <option value="status">По статусу</option>
                 <option value="due_date">По сроку</option>
@@ -774,7 +774,7 @@ onUnmounted(() =>
                   <Tag :value="names[w.status] || w.status" :severity="statusSeverities[w.status] || 'info'" />
                 </span>
                 <span v-if="workTypeName(w.work_type) || isLocalWork(w)" class="ops-sub">
-                  {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> — </template><template v-if="isLocalWork(w)">силами ОПС</template>
+                  {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> — </template><template v-if="isLocalWork(w)">силами сотрудников объекта</template>
                 </span>
                 <span>{{ branchName(w.branch_id) }}</span>
                 <span v-if="branchAddress(w.branch_id)" class="ops-sub">{{ branchAddress(w.branch_id) }}</span>
@@ -1017,7 +1017,7 @@ onUnmounted(() =>
         {{
           role === 'operations'
             ? 'Укажите сотрудника или бригаду. Назначение не выдаёт доступ к сайту.'
-            : 'Локальная работа ОПС: можно сразу назначить сотрудника и выполнить без службы эксплуатации.'
+            : 'Локальная работа объекта: можно сразу назначить сотрудника и выполнить без службы эксплуатации.'
         }}
       </p>
       <p v-else-if="role === 'branch_manager'" class="muted full-span">
@@ -1063,7 +1063,7 @@ onUnmounted(() =>
       <div class="work-drawer-head">
         <div class="work-tags">
           <Tag :value="names[selected.status]" :severity="statusSeverities[selected.status] || 'info'" />
-          <Tag :value="isLocalWork(selected) ? 'Силами ОПС' : 'Служба эксплуатации'" :severity="isLocalWork(selected) ? 'secondary' : 'info'" />
+          <Tag :value="isLocalWork(selected) ? 'Сотрудники объекта' : 'Служба эксплуатации'" :severity="isLocalWork(selected) ? 'secondary' : 'info'" />
           <Tag v-if="overdue(selected)" value="Просрочено" severity="danger" />
         </div>
         <h2>{{ selected.title || "Проверка расхода" }}</h2>

@@ -144,7 +144,7 @@ const actions = () =>
                 ['history','own_history'].includes(signal.basis)
                   ? 'Собственная история'
                   : ['peers','similar_branches'].includes(signal.basis)
-                    ? 'Похожие отделения'
+                    ? 'Похожие объекты'
                     : signal.basis
               }}: ориентир {{ number(signal.expected_quantity) }} {{ unitLabel(a.unit, a.resource_id) }},
               превышение {{ number(signal.excess_quantity) }} {{ unitLabel(a.unit, a.resource_id) }},

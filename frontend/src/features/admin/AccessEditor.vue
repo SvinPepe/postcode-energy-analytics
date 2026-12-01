@@ -44,7 +44,7 @@ async function save() {
 
 <template>
   <form class="panel admin-panel" @submit.prevent="save">
-    <h2>Доступ к отделениям</h2>
+    <h2>Доступ к объектам</h2>
     <fieldset :disabled="saving">
       <div class="admin-grid">
         <label>Пользователь
@@ -58,16 +58,16 @@ async function save() {
       </div>
       <template v-if="user">
         <p>{{ roles[user.role] }}<template v-if="!user.active"> · Вход отключён</template></p>
-        <p v-if="!user.access_editable">Системному администратору доступны все отделения.</p>
+        <p v-if="!user.access_editable">Системному администратору доступны все объекты.</p>
         <template v-else>
-          <p>Выбрано отделений — {{ branchIDs.length }}</p>
-          <div v-if="available.length" class="admin-checklist" role="group" aria-label="Доступные отделения">
+          <p>Выбрано объектов — {{ branchIDs.length }}</p>
+          <div v-if="available.length" class="admin-checklist" role="group" aria-label="Доступные объекты">
             <label v-for="branch in available" :key="branch.branch_id" class="admin-check">
               <input v-model="branchIDs" type="checkbox" :value="branch.branch_id" />
               <span>{{ branch.name }} · {{ branch.branch_id }}</span>
             </label>
           </div>
-          <p v-else>В регионе пока нет отделений.</p>
+          <p v-else>В регионе пока нет объектов.</p>
           <div class="admin-actions"><Button label="Сохранить доступ" type="submit" :loading="saving" /></div>
         </template>
       </template>

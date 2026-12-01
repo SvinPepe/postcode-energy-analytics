@@ -101,7 +101,7 @@ func (r *csvReading) validate(branch, rowBranch string) {
 	_, dateError := time.Parse(time.DateOnly, r.reading.Date)
 	switch {
 	case rowBranch != branch:
-		r.reject("branch_meter_mismatch", "Строка относится к другому отделению")
+		r.reject("branch_meter_mismatch", "Строка относится к другому объекту")
 	case r.reading.MeterID == "":
 		r.reject("unknown_meter", "Не указан прибор")
 	case dateError != nil:
@@ -150,7 +150,7 @@ func (s Store) ImportCSV(ctx context.Context, author, branch string, input io.Re
 				status, keys, err := saveReading(ctx, tx, author, branch, r, false)
 				switch {
 				case errors.Is(err, errUnknownMeter):
-					row.reject("unknown_meter", "Прибор не найден в отделении")
+					row.reject("unknown_meter", "Прибор не найден на объекте")
 				case errors.Is(err, errWrongUnit):
 					row.reject("wrong_unit", "Единица измерения не совпадает с прибором")
 				case errors.Is(err, ErrOrder):

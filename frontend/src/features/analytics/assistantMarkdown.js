@@ -22,10 +22,10 @@ const labels = {
   '[alerts]': '[Основания отклонений]',
   '[works]': '[Работы и сроки]',
   '[network]': '[Обзор ресурсов]',
-  '[branches]': '[Доступные отделения]',
+  '[branches]': '[Доступные объекты]',
   possible_effect: 'возможный эффект',
   own_history: 'собственная история',
-  similar_branches: 'похожие отделения',
+  similar_branches: 'похожие объекты',
 }
 export function renderAnswer(text, branches = []) {
   const tokens = md.parse(String(text), {})

@@ -392,9 +392,9 @@ func (s Service) resolveClarification(ctx context.Context, key metering.Key, act
 		}
 		noteText := in.Note
 		if noteText == "" {
-			noteText = "Передано отделением в службу эксплуатации после сверки"
+			noteText = "Передано сотрудником объекта в службу эксплуатации после сверки"
 		}
-		title := "Эскалация из ОПС: " + noteText
+		title := "Передано с объекта: " + noteText
 		if utf8.RuneCountInString(title) > 500 {
 			runes := []rune(title)
 			title = string(runes[:500])
