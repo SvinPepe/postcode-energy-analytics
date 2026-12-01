@@ -573,17 +573,17 @@ onUnmounted(() =>
     </p>
   </section>
 
-  <div v-if="hasLoaded && (filtered.length || activeCount || lateWorks.length)" class="kpi-grid">
+  <div v-if="hasLoaded && (filtered.length || activeCount || lateWorks.length)" class="kpi-grid ops-counts">
     <div class="kpi-card">
-      <small>Работ по фильтру</small>
+      <small><span class="ops-desktop-label">Работ по фильтру</span><span class="ops-mobile-label">По фильтру</span></small>
       <strong>{{ filtered.length }}</strong>
     </div>
     <div class="kpi-card">
-      <small>Активные (в работе и ожидают)</small>
+      <small><span class="ops-desktop-label">Активные (в работе и ожидают)</span><span class="ops-mobile-label">Активных</span></small>
       <strong>{{ activeCount }}</strong>
     </div>
     <div class="kpi-card" :class="{ 'kpi-danger': lateWorks.length > 0 }">
-      <small>Просроченные работы</small>
+      <small><span class="ops-desktop-label">Просроченные работы</span><span class="ops-mobile-label">Просрочено</span></small>
       <strong>{{ lateWorks.length }}</strong>
     </div>
   </div>
@@ -718,6 +718,52 @@ onUnmounted(() =>
               </tbody>
             </table>
           </div>
+
+          <div v-if="sortedJournal.length" class="ops-mobile-sort">
+            <label>
+              Сортировка
+              <select v-model="sortKey" @change="sortDir = 'asc'">
+                <option value="urgency">По срочности</option>
+                <option value="title">По названию</option>
+                <option value="branch">По отделению</option>
+                <option value="assignee">По исполнителю</option>
+                <option value="status">По статусу</option>
+                <option value="due_date">По сроку</option>
+              </select>
+            </label>
+            <button
+              v-if="sortKey !== 'urgency'"
+              type="button"
+              class="quiet-button"
+              :aria-label="sortDir === 'asc' ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'"
+              :title="sortDir === 'asc' ? 'Сортировать по убыванию' : 'Сортировать по возрастанию'"
+              @click="toggleSort(sortKey)"
+            ><span aria-hidden="true">{{ sortDir === 'asc' ? '↑' : '↓' }}</span></button>
+          </div>
+          <ul v-if="sortedJournal.length" class="ops-mobile-list" aria-label="Журнал работ">
+            <li v-for="w in pageWorks" :key="w.work_id">
+              <button
+                type="button"
+                class="ops-mobile-card"
+                :class="{ selected: selected?.work_id === w.work_id, overdue: overdue(w) }"
+                @click="open(w)"
+              >
+                <span class="ops-mobile-heading">
+                  <strong>{{ w.title || 'Проверка расхода' }}</strong>
+                  <Tag :value="names[w.status] || w.status" :severity="statusSeverities[w.status] || 'info'" />
+                </span>
+                <span v-if="workTypeName(w.work_type)" class="ops-sub">{{ workTypeName(w.work_type) }}</span>
+                <span>{{ branchName(w.branch_id) }}</span>
+                <span v-if="branchAddress(w.branch_id)" class="ops-sub">{{ branchAddress(w.branch_id) }}</span>
+                <span class="ops-mobile-meta">
+                  <span class="work-date" :class="{ late: overdue(w) }">Срок: {{ dateLabel(w.due_date) }}</span>
+                  <Tag v-if="overdue(w)" value="Просрочено" severity="danger" />
+                </span>
+                <span class="ops-sub">Исполнитель: {{ w.assignee || contractorName(w.contractor_id) || 'Не назначен' }}</span>
+                <span v-if="w.assignee && contractorName(w.contractor_id)" class="ops-sub">Подрядчик: {{ contractorName(w.contractor_id) }}</span>
+              </button>
+            </li>
+          </ul>
 
           <div v-if="sortedJournal.length" class="ops-pagination">
             <small class="muted">Показано {{ pageRangeText }}</small>
@@ -1104,11 +1150,15 @@ onUnmounted(() =>
             {{ canCancelWork(selected) ? 'Результат или причина отмены' : 'Результат работы' }}
             <Textarea
               v-model="forms[selected.work_id].result"
+              :aria-describedby="!forms[selected.work_id].result.trim() ? 'work-result-hint' : undefined"
               rows="3"
               maxlength="4000"
               autoResize
             />
           </label>
+          <p v-if="!forms[selected.work_id].result.trim()" id="work-result-hint" class="muted result-hint" role="status">
+            {{ role === 'operations' ? 'Для завершения укажите результат работы, для отмены — причину.' : 'Для завершения укажите результат работы.' }}
+          </p>
           <div class="transition-actions">
             <Button
               v-if="selected.status === 'assigned'"
@@ -1141,6 +1191,15 @@ onUnmounted(() =>
 </template>
 
 <style scoped>
+.ops-mobile-label,
+.ops-mobile-list,
+.ops-mobile-sort {
+  display: none;
+}
+.result-hint {
+  margin: 0;
+  font-size: 13px;
+}
 .ops-filter-grid {
   display: grid;
   grid-template-columns: minmax(190px, 1.3fr) minmax(160px, 1fr) minmax(190px, 1.2fr) auto;
@@ -1631,6 +1690,106 @@ onUnmounted(() =>
   }
 }
 @media (max-width: 700px) {
+  .ops-desktop-label,
+  .ops-table-wrap,
+  .journal-meta-actions {
+    display: none;
+  }
+  .ops-mobile-label {
+    display: inline;
+  }
+  .ops-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 12px 0;
+  }
+  .ops-counts .kpi-card {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .ops-counts .kpi-card small {
+    font-size: 12px;
+  }
+  .ops-counts .kpi-card strong {
+    margin: 0;
+    font-size: 17px;
+  }
+  .ops-mobile-sort {
+    display: flex;
+    align-items: end;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .ops-mobile-sort label {
+    display: grid;
+    flex: 1;
+    gap: 6px;
+    font-size: 13px;
+    min-width: 0;
+  }
+  .ops-mobile-sort select,
+  .ops-mobile-sort button {
+    min-height: 44px;
+  }
+  .ops-mobile-sort select {
+    width: 100%;
+    font: inherit;
+  }
+  .ops-mobile-sort button {
+    min-width: 44px;
+  }
+  .ops-mobile-list {
+    display: grid;
+    gap: 10px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .ops-mobile-card {
+    display: grid;
+    width: 100%;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid var(--stroke);
+    border-left-width: 3px;
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .ops-mobile-card.overdue {
+    border-left-color: var(--danger-ink);
+  }
+  .ops-mobile-card.selected {
+    border-color: var(--accent);
+    background: var(--blue-soft);
+  }
+  .ops-mobile-heading,
+  .ops-mobile-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+  .ops-mobile-heading strong {
+    flex: 1 1 140px;
+    font-size: 14px;
+    color: var(--accent);
+  }
+  .ops-mobile-card .ops-sub {
+    margin: 0;
+  }
   .ops-filter-grid,
   .planning-form,
   .basis-compare,

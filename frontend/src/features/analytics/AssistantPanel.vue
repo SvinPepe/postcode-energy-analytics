@@ -746,7 +746,7 @@ function open(section, branch, sourceContext) {
 .assistant-log {
   flex: 1;
   overflow: auto;
-  min-height: 80px;
+  min-height: 0;
   padding: 16px;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -826,11 +826,7 @@ function open(section, branch, sourceContext) {
   font-size: 0.92em;
 }
 .assistant-answer :deep(table) {
-  display: block;
-  overflow: auto;
   border-collapse: collapse;
-  max-width: 100%;
-  margin: 10px 0;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
