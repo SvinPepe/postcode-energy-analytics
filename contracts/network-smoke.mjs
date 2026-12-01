@@ -5,6 +5,7 @@ const federal = 'network-federal'
 const regional = 'network-regional'
 const city = 'network-city'
 const facility = 'network-facility'
+const employee = 'network-employee'
 const operations = 'network-operations'
 const branch = 'NET-66-EKB-SORT-01'
 const foreignBranch = 'NET-66-NTG-SORT-01'
@@ -24,6 +25,7 @@ async function login(name) {
 const identities = [
   [federal, 'federal_manager', 281], [regional, 'regional_manager', 30],
   [city, 'city_manager', afterRestart ? 0 : 10], [facility, 'branch_manager', 1],
+  [employee, 'employee', 1],
 ]
 await call('networkAnalytics', { status: 401 })
 for (const [as, role, count] of identities) {
@@ -31,10 +33,13 @@ for (const [as, role, count] of identities) {
   const me = await call('me', { as })
   assert.equal(me.role, role)
   assert.equal(me.branch_ids.length, count)
-  assert.equal(me.can_record, as === facility)
+  assert.equal(me.can_record, as === facility || as === employee)
   assert.equal(me.can_request, as === regional || as === city)
   assert.equal(me.can_perform_work, as === facility)
+  if (as === employee) assert.deepEqual(me.branch_ids, [branch])
 }
+assert.equal((await call('branch', { as: employee, branch })).type_id, 'sorting_center')
+await call('branch', { as: employee, branch: foreignBranch, status: 403 })
 
 const network = (as, query) => call('networkAnalytics', { as, query })
 const national = await network(federal)
@@ -124,6 +129,6 @@ if (afterRestart) {
   assert.ok(works.some((work) => work.status === 'completed' && work.result === 'Оборудование проверено.'))
   assert.equal((await network(city, cityQuery)).summary.object_count, 0)
 }
-console.log('Сеть: 281 объект, 12 регионов, четыре области доступа, сводка и индекс проверены.' +
+console.log('Сеть: 281 объект, 12 регионов, роли, сводка и индекс проверены.' +
   (afterRestart ? ' Изменения показания, работы и доступа сохранились после перезапуска.' :
     workflow ? ' Проверены заявка, выполнение, показание и отзыв доступа.' : ''))
