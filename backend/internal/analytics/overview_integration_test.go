@@ -148,7 +148,16 @@ func TestOverviewLiveRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = read([]string{"b"}, OverviewQuery{Period: "2026-10", Resources: []string{"EL"}})
-	if len(got.Rows) != 1 || got.Rows[0].EfficiencyIndex != nil || got.Rows[0].Metrics[0].Quantity == nil || *got.Rows[0].Metrics[0].Quantity != "0" {
+	if len(got.Rows) != 1 {
+		t.Fatalf("unexpected zero overview scope: %+v", got)
+	}
+	var electricityQuantity *string
+	for _, metric := range got.Rows[0].Metrics {
+		if metric.ResourceID == "EL" {
+			electricityQuantity = metric.Quantity
+		}
+	}
+	if got.Rows[0].EfficiencyIndex != nil || electricityQuantity == nil || *electricityQuantity != "0" {
 		t.Fatalf("zero measurement was lost or ranked as efficient: %+v", got)
 	}
 }
