@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   api,
+  clarificationForCalculation,
   diffDecimal,
   compareDecimal,
   prevPeriod,
@@ -15,6 +16,19 @@ import {
   number,
   formatTextNumbers,
 } from './api.js'
+
+test('clarification confirmations only apply to the confirmed calculation', () => {
+  const key = { resource_id: 'water', period: '2026-10' }
+  for (const status of ['confirmed_zero', 'confirmed_context']) {
+    const row = { ...key, status, calculation_id: 'original' }
+    assert.equal(clarificationForCalculation([row], { ...key, calculation_id: 'original' }), row)
+    assert.equal(clarificationForCalculation([row], { ...key, calculation_id: 'corrected' }), null)
+    assert.equal(clarificationForCalculation([row], key), null)
+  }
+  const open = { ...key, status: 'open', calculation_id: 'original' }
+  assert.equal(clarificationForCalculation([open], { ...key, calculation_id: 'corrected' }), open)
+  assert.equal(clarificationForCalculation([open], { ...key, period: '2026-11' }), null)
+})
 
 test('diffDecimal and compareDecimal avoid float drift', () => {
   assert.equal(diffDecimal('1149.12', '1096.20'), '52.92')

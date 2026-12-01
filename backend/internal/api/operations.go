@@ -4,9 +4,16 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
+
 	"postcode.energy/backend/internal/operations"
 	"postcode.energy/backend/internal/registry"
 )
+
+func canAssignPlannedWork(a registry.Actor, p operations.PlanInput) bool {
+	return strings.TrimSpace(p.Assignee) == "" || a.Role == "operations" ||
+		(a.Role == "branch_manager" && operations.IsBranchLocalType(p.WorkType) && p.ContractorID == "")
+}
 
 func (s Server) planningRoutes(mux *http.ServeMux) {
 	planner, ok := s.Works.(operations.Planner)
@@ -34,8 +41,8 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if err := decode(r, &p); err != nil {
 			return nil, err
 		}
-		if a.Role != "operations" && p.Assignee != "" {
-			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя доступно эксплуатации"}
+		if !canAssignPlannedWork(a, p) {
+			return nil, HTTPError{http.StatusForbidden, "Назначение исполнителя по этому виду работ доступно эксплуатации"}
 		}
 		work, err := planner.Plan(ctx, r.PathValue("branch"), p)
 		if err == nil {
@@ -48,9 +55,20 @@ func (s Server) planningRoutes(mux *http.ServeMux) {
 		if err := decode(r, &p); err != nil {
 			return nil, err
 		}
-		if a.Role == "branch_manager" && p.Status != "in_progress" && p.Status != "completed" {
-			return nil, HTTPError{http.StatusForbidden, "Ответственный может начать и завершить назначенную работу"}
+		branchID, workID := r.PathValue("branch"), r.PathValue("work")
+		if a.Role == "branch_manager" {
+			w, err := s.Works.Get(ctx, branchID, workID)
+			if err != nil {
+				return nil, err
+			}
+			local := w.IsBranchLocal()
+			if !local && w.AlertID == "" {
+				return nil, HTTPError{http.StatusForbidden, "Выполнение инженерных и подрядных работ контролирует служба эксплуатации"}
+			}
+			if !local && p.Status != "in_progress" && p.Status != "completed" {
+				return nil, HTTPError{http.StatusForbidden, "Ответственный может начать и завершить назначенную работу"}
+			}
 		}
-		return planner.Transition(ctx, r.PathValue("branch"), r.PathValue("work"), p)
+		return planner.Transition(ctx, branchID, workID, p)
 	}))
 }

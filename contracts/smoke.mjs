@@ -268,6 +268,10 @@ if (process.argv.includes('--workflow')) {
   assert.deepEqual(report.rows.map((row) => [row.line, row.status, row.code || null]), [
     [2, 'unchanged', null], [3, 'rejected', 'unknown_meter'], [4, 'unchanged', 'duplicate_of_first_row'],
   ])
+  const growthTask = await call('requestClarification', {
+    ...b, body: { resource_id: 'water', period: '2026-10' },
+  })
+  assert.equal(growthTask.source_queue, 'check_consumption')
   try {
     await call('recordReading', {
       ...employee,
@@ -275,6 +279,10 @@ if (process.argv.includes('--workflow')) {
     })
     const changed = await call('calculation', oct)
     assert.equal(changed.quantity, '20')
+    const correctedTask = (await call('clarifications', employee))
+      .find((task) => task.clarification_id === growthTask.clarification_id)
+    assert.equal(correctedTask.status, 'reading_updated')
+    assert.equal(correctedTask.calculation_id, changed.calculation_id)
     const stored = await call('networkUsage', { as: 'manager', period: '2026-10' })
     assert.equal(stored.find((u) => u.branch_id === 'branch-b').quantity, '20')
     assert.equal((await call('networkWorks', { as: 'operations' })).length, demoNetworkWorks.length + 1)
@@ -350,6 +358,59 @@ if (process.argv.includes('--workflow')) {
   assert.deepEqual(await call('listPhotos', { as: 'head', branch: 'branch-a' }), [])
 }
 if (process.argv.includes('--workflow')) {
+  const key = { resource_id: 'water', period: '2026-10' }
+  const head = { as: 'head', branch: 'branch-a' }
+  const employee = { as: 'employee', branch: 'branch-b' }
+  const zeroA = { meter_id: 'water-a-01', reading_date: '2026-10-31', value: '1020' }
+  await call('recordReading', { ...head, body: zeroA })
+  const openA = await call('requestClarification', { ...head, body: key })
+  assert.equal(openA.reason_code, 'suspicious_zero')
+  const escalate = { action: 'escalate', note: 'Счётчик завис', work_type: 'inspection' }
+  const [first, second] = await Promise.all([
+    call('resolveClarificationByKey', { ...head, body: { ...key, ...escalate } }),
+    call('resolveClarification', { ...head, clarification: openA.clarification_id, body: escalate }),
+  ])
+  assert.equal(first.status, 'escalated')
+  assert.ok(first.escalated_work_id)
+  assert.equal(first.escalated_work_id, second.escalated_work_id)
+  const inspection = { ...head, work: first.escalated_work_id }
+  assert.equal((await call('work', inspection)).execution_scope, 'operations')
+  assert.deepEqual((await call('works', head))
+    .filter((work) => work.original_basis?.alert_id === openA.alert_id)
+    .map((work) => work.work_id), [first.escalated_work_id])
+  await call('assignWork', { ...inspection, body: await example('assignment'), status: 403 })
+  await call('transitionWork', {
+    ...inspection, body: { from_status: 'requested', status: 'cancelled', result: 'Проверка' }, status: 403,
+  })
+  const assignedInspection = await call('assignWork', {
+    ...inspection, as: 'operations', body: await example('assignment'),
+  })
+  assert.equal(assignedInspection.status, 'assigned')
+
+  // Leave the comparables as the sole basis for the manager's zero alert.
+  const setReading = (reading_date, value) => call('recordReading', {
+    ...employee, body: { ...recorded, reading_date, value },
+  })
+  for (const date of ['2026-08-31', '2026-07-31', '2026-06-30', recorded.reading_date]) {
+    await setReading(date, '1240')
+  }
+  const peerTask = await call('requestClarification', { ...b, body: key })
+  assert.equal(peerTask.reason_code, 'suspicious_zero')
+  assert.equal((await call('alerts', { ...employee, period: key.period }))
+    .some((alert) => alert.queue === 'clarify_data'), false)
+  assert.equal((await setReading(recorded.reading_date, '1240')).unchanged, 1)
+  const peerTaskStatus = async () => (await call('clarifications', employee))
+    .find((task) => task.clarification_id === peerTask.clarification_id).status
+  assert.equal(await peerTaskStatus(), 'open')
+  // An extra reading changes the calculation version while preserving zero usage.
+  await setReading('2026-10-15', '1240')
+  const [peerAlert] = await call('alerts', oct)
+  assert.equal(peerAlert.reason_code, 'suspicious_zero')
+  assert.notEqual(peerAlert.calculation_id, peerTask.calculation_id)
+  assert.equal(await peerTaskStatus(), 'open')
+  await setReading(recorded.reading_date, '1260')
+  assert.equal(await peerTaskStatus(), 'reading_updated')
+
   // A reviewer's edits are undone by the admin reset.
   await call('recordReading', {
     as: 'employee',

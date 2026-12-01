@@ -211,7 +211,8 @@ func (s Server) proposeAssistantAction(ctx context.Context, a registry.Actor, r 
 	}
 	draft := assistant.Action{Owner: a.UserID, Authority: assistantAuthority(a, r), Kind: name, BranchID: p.BranchID, WorkID: p.WorkID, Title: p.Title}
 	if name == "prepare_work" {
-		if !a.Allows(registry.PlanWork, p.BranchID) || (a.Role != "operations" && p.Assignee != "") {
+		input := operations.PlanInput{Title: p.Title, WorkType: p.WorkType, Assignee: p.Assignee, DueDate: p.DueDate, ContractorID: p.ContractorID}
+		if !a.Allows(registry.PlanWork, p.BranchID) || !canAssignPlannedWork(a, input) {
 			return src, HTTPError{403, "Нет права планирования или назначения"}
 		}
 		if strings.TrimSpace(p.Title) == "" || utf8.RuneCountInString(p.Title) > 500 || utf8.RuneCountInString(p.Assignee) > 200 {
@@ -252,7 +253,6 @@ func (s Server) proposeAssistantAction(ctx context.Context, a registry.Actor, r 
 				return src, metering.ErrInvalid
 			}
 		}
-		input := operations.PlanInput{Title: p.Title, WorkType: p.WorkType, DueDate: p.DueDate, Assignee: p.Assignee, ContractorID: p.ContractorID}
 		draft.Input, _ = json.Marshal(input)
 	} else {
 		if !a.Allows(registry.Assign, p.BranchID) {
@@ -321,7 +321,7 @@ func (s Server) confirmAssistantAction(ctx context.Context, a registry.Actor, r 
 			if json.Unmarshal(draft.Input, &input) != nil {
 				return metering.ErrInvalid
 			}
-			if !a.Allows(registry.PlanWork, draft.BranchID) || (a.Role != "operations" && input.Assignee != "") {
+			if !a.Allows(registry.PlanWork, draft.BranchID) || !canAssignPlannedWork(a, input) {
 				return HTTPError{403, "Нет права планирования"}
 			}
 			service, ok := s.Works.(interface {
