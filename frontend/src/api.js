@@ -63,9 +63,10 @@ export async function api(path, { method = 'GET', body, csv = false, signal } = 
   }
 }
 
-export async function apiBlob(path) {
+export async function apiBlob(path, { signal } = {}) {
   const res = await fetch(base + path, {
     headers: authHeaders(),
+    signal,
   })
   if (!res.ok) {
     await parseError(res, path)
@@ -199,6 +200,16 @@ export const money = (value) =>
         style: 'currency',
         currency: 'RUB',
       }).format(Number(value))
+
+export function clarificationForCalculation(rows, { resource_id, period, calculation_id }) {
+  return rows.find((row) => {
+    if (row.resource_id !== resource_id || row.period !== period) return false
+    if (row.status === 'confirmed_zero' || row.status === 'confirmed_context') {
+      return Boolean(calculation_id) && row.calculation_id === calculation_id
+    }
+    return true
+  }) || null
+}
 
 export const roles = {
   federal_manager: 'Федеральный менеджер',

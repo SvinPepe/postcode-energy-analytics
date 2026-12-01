@@ -23,7 +23,14 @@ func (w *actionWorks) PlanOnce(_ context.Context, branch, id string, p operation
 	return operations.Work{ID: id, BranchID: branch, Title: p.Title, Status: "requested"}, nil
 }
 func TestAssistantConfirmChecksCurrentAuthorityAndDoesNotRepeat(t *testing.T) {
-	actor := registry.Actor{UserID: "owner", Role: "operations", BranchIDs: []string{"branch-b"}}
+	for _, role := range []string{"operations", "branch_manager"} {
+		t.Run(role, func(t *testing.T) { checkAssistantConfirm(t, role) })
+	}
+}
+
+func checkAssistantConfirm(t *testing.T, role string) {
+	t.Helper()
+	actor := registry.Actor{UserID: "owner", Role: role, BranchIDs: []string{"branch-b"}}
 	reg := &fakeRegistry{actors: map[string]registry.Actor{"owner": actor, "other": {UserID: "other", Role: "operations", BranchIDs: actor.BranchIDs}, "employee": {UserID: "employee", Role: "employee", BranchIDs: actor.BranchIDs}}}
 	runtime, _ := assistant.NewRuntime("", "secret", assistant.Service{}, nil)
 	actions, _ := assistant.NewActions("", "secret")
@@ -33,7 +40,7 @@ func TestAssistantConfirmChecksCurrentAuthorityAndDoesNotRepeat(t *testing.T) {
 	server.Routes(mux)
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Header.Set("Authorization", "Bearer token")
-	draft, err := actions.Propose(assistant.Action{Owner: actor.UserID, Authority: assistantAuthority(actor, req), Kind: "prepare_work", BranchID: "branch-b", Input: json.RawMessage(`{"title":"Проверка","work_type":"inspection","due_date":"2026-12-01"}`)})
+	draft, err := actions.Propose(assistant.Action{Owner: actor.UserID, Authority: assistantAuthority(actor, req), Kind: "prepare_work", BranchID: "branch-b", Input: json.RawMessage(`{"title":"Проверка","work_type":"inspection","due_date":"2026-12-01","assignee":"Иванов"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +50,7 @@ func TestAssistantConfirmChecksCurrentAuthorityAndDoesNotRepeat(t *testing.T) {
 			t.Fatalf("foreign confirm %d %s", res.Code, res.Body.String())
 		}
 	}
-	reg.actors["owner"] = registry.Actor{UserID: "owner", Role: "operations", BranchIDs: []string{"branch-a"}}
+	reg.actors["owner"] = registry.Actor{UserID: "owner", Role: role, BranchIDs: []string{"branch-a"}}
 	if res := doReq(mux, "POST", path, "token", nil, ""); res.Code != 403 {
 		t.Fatal("revoked authority accepted")
 	}

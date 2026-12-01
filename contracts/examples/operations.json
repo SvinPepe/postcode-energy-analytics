@@ -20,7 +20,8 @@
     "contractor_id": null,
     "result": "",
     "external_id": null,
-    "completed_on": null
+    "completed_on": null,
+    "execution_scope": "operations"
   },
   "transition": {
     "from_status": "in_progress",

@@ -182,6 +182,27 @@ function moveMonth(delta) {
 const canPlan = computed(() =>
   ["operations", "admin", "branch_manager", "city_manager"].includes(props.role),
 );
+const isLocalType = (workType) => workType === "cleaning" || workType === "inspection";
+const isLocalWork = (w) => {
+  if (w?.execution_scope) return w.execution_scope === "branch";
+  return isLocalType(w?.work_type) && !w.alert_id && !w.original_basis?.alert_id && !w.contractor_id;
+};
+const canAssignWork = (w) =>
+  props.role === "operations" || (props.role === "branch_manager" && isLocalWork(w));
+const canTransitionWork = (w) => {
+  if (!w || ["completed", "cancelled"].includes(w.status)) return false;
+  if (props.role === "operations") return true;
+  if (props.role !== "branch_manager") return false;
+  if (isLocalWork(w)) return true;
+  return Boolean(w.alert_id) && ["assigned", "in_progress"].includes(w.status);
+};
+const canCancelWork = (w) =>
+  props.role === "operations" || (props.role === "branch_manager" && isLocalWork(w));
+const canPlanAssign = computed(
+  () =>
+    props.role === "operations" ||
+    (props.role === "branch_manager" && isLocalType(plan.value.work_type) && !plan.value.contractor_id),
+);
 const branchName = (id) =>
   props.branches?.find((b) => b.branch_id === id)?.name || id;
 const branchAddress = (id) =>
@@ -686,7 +707,9 @@ onUnmounted(() =>
                     <button type="button" class="ops-link" @click.stop="open(w)">
                       {{ w.title || "Проверка расхода" }}
                     </button>
-                    <small v-if="workTypeName(w.work_type)" class="ops-sub">{{ workTypeName(w.work_type) }}</small>
+                    <small v-if="workTypeName(w.work_type) || isLocalWork(w)" class="ops-sub">
+                      {{ workTypeName(w.work_type) }}<template v-if="workTypeName(w.work_type) && isLocalWork(w)"> · </template><template v-if="isLocalWork(w)">силами ОПС</template>
+                    </small>
                   </td>
                   <td class="ops-branch-col">
                     <strong>{{ branchName(w.branch_id) }}</strong>
@@ -979,7 +1002,7 @@ onUnmounted(() =>
           @change="plan.contractor_id = ''"
         />
       </label>
-      <label v-if="role === 'operations'">
+      <label v-if="canPlanAssign">
         Исполнитель
         <InputText
           v-model="plan.assignee"
@@ -988,11 +1011,18 @@ onUnmounted(() =>
           placeholder="Имя сотрудника или бригады"
         />
       </label>
-      <p v-if="role === 'operations'" class="muted full-span">
-        Укажите сотрудника или бригаду. Назначение не выдаёт доступ к сайту.
+      <p v-if="canPlanAssign" class="muted full-span">
+        {{
+          role === 'operations'
+            ? 'Укажите сотрудника или бригаду. Назначение не выдаёт доступ к сайту.'
+            : 'Локальная работа ОПС: можно сразу назначить сотрудника и выполнить без службы эксплуатации.'
+        }}
+      </p>
+      <p v-else-if="role === 'branch_manager'" class="muted full-span">
+        Инженерные и подрядные работы распределяет служба эксплуатации.
       </p>
       <label>Срок<input type="date" v-model="plan.due_date" required /></label>
-      <label>
+      <label v-if="role === 'operations'">
         Подрядчик
         <Select
           v-model="plan.contractor_id"
@@ -1031,6 +1061,7 @@ onUnmounted(() =>
       <div class="work-drawer-head">
         <div class="work-tags">
           <Tag :value="names[selected.status]" :severity="statusSeverities[selected.status] || 'info'" />
+          <Tag :value="isLocalWork(selected) ? 'Силами ОПС' : 'Служба эксплуатации'" :severity="isLocalWork(selected) ? 'secondary' : 'info'" />
           <Tag v-if="overdue(selected)" value="Просрочено" severity="danger" />
         </div>
         <h2>{{ selected.title || "Проверка расхода" }}</h2>
@@ -1085,7 +1116,7 @@ onUnmounted(() =>
         </div>
       </dl>
 
-      <template v-if="role === 'operations'">
+      <template v-if="canAssignWork(selected)">
         <form
           v-if="['requested', 'assigned'].includes(selected.status)"
           class="drawer-form"
@@ -1108,7 +1139,7 @@ onUnmounted(() =>
           </label>
           <Button type="submit" label="Сохранить назначение" :disabled="busy" />
 
-          <div class="contractor-row">
+          <div v-if="role === 'operations'" class="contractor-row">
             <label>
               Подрядчик
               <Select
@@ -1132,12 +1163,12 @@ onUnmounted(() =>
       </template>
 
         <div
-          v-if="(role === 'operations' && !['completed', 'cancelled'].includes(selected.status)) || (role === 'branch_manager' && ['assigned', 'in_progress'].includes(selected.status))"
+          v-if="canTransitionWork(selected)"
           class="drawer-form"
         >
           <h3>Ход выполнения</h3>
           <label>
-            {{ role === 'operations' ? 'Результат или причина отмены' : 'Результат работы' }}
+            {{ canCancelWork(selected) ? 'Результат или причина отмены' : 'Результат работы' }}
             <Textarea
               v-model="forms[selected.work_id].result"
               :aria-describedby="!forms[selected.work_id].result.trim() ? 'work-result-hint' : undefined"
@@ -1163,7 +1194,7 @@ onUnmounted(() =>
               @click="transition(selected, 'completed')"
             />
             <Button
-              v-if="role === 'operations'"
+              v-if="canCancelWork(selected)"
               label="Отменить работу"
               severity="danger"
               outlined

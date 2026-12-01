@@ -1,0 +1,29 @@
+{
+  "request": {
+    "resource_id": "EL",
+    "period": "2026-10",
+    "prompt": "Сверьте нулевой расход за октябрь или подтвердите простой ОПС."
+  },
+  "resolve": {
+    "resource_id": "EL",
+    "period": "2026-10",
+    "action": "confirm_zero",
+    "note": "Отделение не работало в октябре на время ремонта."
+  },
+  "item": {
+    "clarification_id": "00000000-0000-4000-8000-000000000101",
+    "branch_id": "NET-16-KZN-OPS-02",
+    "resource_id": "EL",
+    "period": "2026-10",
+    "alert_id": "NET-16-KZN-OPS-02.EL.2026-10",
+    "source_queue": "clarify_data",
+    "reason_code": "suspicious_zero",
+    "calculation_id": "calc-kzn-oct-0",
+    "prompt": "Сверьте нулевой расход за октябрь или подтвердите простой ОПС.",
+    "status": "confirmed_zero",
+    "resolution_note": "Отделение не работало в октябре на время ремонта.",
+    "requested_at": "2026-12-01T12:00:00Z",
+    "resolved_at": "2026-12-01T12:15:00Z",
+    "escalated_work_id": null
+  }
+}

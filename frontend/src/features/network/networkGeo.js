@@ -195,12 +195,13 @@ export function clusterByGrid(items, projectFn, cellPx = 56) {
     let fallbackIndexCount = 0
 
     for (const item of group) {
+      const longitude = unwrapLongitude(item.longitude)
       latSum += item.latitude
-      lonSum += item.longitude
+      lonSum += longitude
       if (item.latitude < south) south = item.latitude
       if (item.latitude > north) north = item.latitude
-      if (item.longitude < west) west = item.longitude
-      if (item.longitude > east) east = item.longitude
+      if (longitude < west) west = longitude
+      if (longitude > east) east = longitude
       if (item.actual_kwh != null) {
         actualSum += Number(item.actual_kwh)
         hasActual = true

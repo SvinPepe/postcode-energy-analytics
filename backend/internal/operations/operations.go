@@ -14,6 +14,7 @@ import (
 	"postcode.energy/backend/internal/analytics"
 	"postcode.energy/backend/internal/metering"
 	"postcode.energy/backend/internal/migrate"
+	"postcode.energy/backend/internal/registry"
 )
 
 //go:embed schema.sql
@@ -25,20 +26,35 @@ var migrationFiles embed.FS
 var Migrations = migrate.MustLoad("operations", migrationFiles)
 
 type Work struct {
-	Title        string          `json:"title"`
-	WorkType     *string         `json:"work_type"`
-	ContractorID *string         `json:"contractor_id"`
-	Result       string          `json:"result"`
-	ExternalID   *string         `json:"external_id"`
-	CompletedOn  *string         `json:"completed_on"`
-	ID           string          `json:"work_id"`
-	BranchID     string          `json:"branch_id"`
-	AlertID      string          `json:"alert_id"`
-	Basis        analytics.Alert `json:"original_basis"`
-	Current      metering.Key    `json:"current_calculation_ref"`
-	Status       string          `json:"status"`
-	Assignee     *string         `json:"assignee"`
-	DueDate      *string         `json:"due_date"`
+	Title          string          `json:"title"`
+	WorkType       *string         `json:"work_type"`
+	ContractorID   *string         `json:"contractor_id"`
+	Result         string          `json:"result"`
+	ExternalID     *string         `json:"external_id"`
+	CompletedOn    *string         `json:"completed_on"`
+	ID             string          `json:"work_id"`
+	BranchID       string          `json:"branch_id"`
+	AlertID        string          `json:"alert_id"`
+	Basis          analytics.Alert `json:"original_basis"`
+	Current        metering.Key    `json:"current_calculation_ref"`
+	Status         string          `json:"status"`
+	Assignee       *string         `json:"assignee"`
+	DueDate        *string         `json:"due_date"`
+	ExecutionScope string          `json:"execution_scope"`
+}
+
+// IsBranchLocalType reports whether a planned work type can be assigned and
+// completed directly by a branch manager without operations dispatch.
+func IsBranchLocalType(workType string) bool {
+	return workType == "cleaning" || workType == "inspection"
+}
+
+// IsBranchLocal reports whether work can be handled by branch staff. The
+// saved alert basis also identifies escalations with a NULL work alert_id.
+func (w Work) IsBranchLocal() bool {
+	return w.AlertID == "" && w.Basis.ID == "" &&
+		(w.ContractorID == nil || *w.ContractorID == "") &&
+		w.WorkType != nil && IsBranchLocalType(*w.WorkType)
 }
 
 func (w Work) MarshalJSON() ([]byte, error) {
@@ -62,8 +78,10 @@ type Manager interface {
 }
 
 type Service struct {
-	DB       *sql.DB
-	Insights analytics.Reader
+	DB                 *sql.DB
+	Insights           analytics.Reader
+	Usage              metering.Reader
+	ClarificationActor func(context.Context, string) (registry.Actor, error)
 }
 
 const columns = "work_id,branch_id,COALESCE(alert_id,''),original_basis,status,assignee,due_date::text,title,work_type,contractor_id,result,external_id,completed_on::text"
@@ -77,6 +95,10 @@ func scan(row interface{ Scan(...any) error }) (Work, error) {
 	}
 	err = json.Unmarshal(raw, &w.Basis)
 	w.Current = w.Basis.Key
+	w.ExecutionScope = "operations"
+	if w.IsBranchLocal() {
+		w.ExecutionScope = "branch"
+	}
 	return w, err
 }
 

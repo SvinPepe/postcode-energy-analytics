@@ -721,6 +721,48 @@ paths:
               schema: { $ref: '#/components/schemas/NetworkReport' }
         "400": { $ref: '#/components/responses/Error400' }
         "401": { $ref: '#/components/responses/Error401' }
+  /analytics/network/tiles/{z}/{x}/{y}:
+    get:
+      operationId: networkMapTile
+      summary: Растровый тайл подложки карты сети
+      parameters:
+        - name: z
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 20 }
+        - name: x
+          in: path
+          required: true
+          description: Номер столбца от 0 до 2 в степени z минус 1
+          schema: { type: integer, minimum: 0 }
+        - name: y
+          in: path
+          required: true
+          description: Номер строки от 0 до 2 в степени z минус 1
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: PNG-тайл Яндекс Карт в проекции Web Mercator
+          content:
+            image/png:
+              schema: { type: string, contentMediaType: image/png }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "429":
+          description: Исчерпан текущий лимит запросов к подложке
+          content: &networkTileError
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        "502":
+          description: Ошибка поставщика подложки
+          content: *networkTileError
+        "503":
+          description: Подложка карты не настроена
+          content: *networkTileError
+        "504":
+          description: Истекло время ожидания тайла
+          content: *networkTileError
   /analytics/overview:
     get:
       operationId: analyticsOverview
@@ -1587,6 +1629,90 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Work"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+  /clarifications:
+    get:
+      operationId: networkClarifications
+      responses:
+        "200":
+          description: Accessible branch clarification tasks
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Clarification"}}
+        "401": {$ref: "#/components/responses/Error401"}
+  /branches/{branch}/clarifications:
+    get:
+      operationId: clarifications
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Branch clarification tasks
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Clarification"}}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+    post:
+      operationId: requestClarification
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ClarifyInput"}
+      responses:
+        "200":
+          description: Created or existing open clarification
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Clarification"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+  /branches/{branch}/clarifications/resolve:
+    post:
+      operationId: resolveClarificationByKey
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResolveClarification"}
+      responses:
+        "200":
+          description: Resolved clarification
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Clarification"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+  /branches/{branch}/clarifications/{clarification}/resolve:
+    post:
+      operationId: resolveClarification
+      parameters:
+        - {name: branch, in: path, required: true, schema: {type: string}}
+        - {name: clarification, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResolveClarification"}
+      responses:
+        "200":
+          description: Resolved clarification
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Clarification"}
         "400": {$ref: "#/components/responses/Error400"}
         "401": {$ref: "#/components/responses/Error401"}
         "403": {$ref: "#/components/responses/Error403"}
@@ -2584,6 +2710,8 @@ components:
             - check_consumption
             - clarify_data
             - insufficient_data
+        reason_code:
+          type: string
         priority_rub:
           anyOf:
             - type: string
@@ -2604,6 +2732,20 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Effect"
             - type: "null"
+        context_notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/BranchContextNote"
+    BranchContextNote:
+      type: object
+      additionalProperties: false
+      required: [kind, title]
+      properties:
+        kind: {type: string}
+        period: {type: string}
+        title: {type: string}
+        detail: {type: string}
+        date: {type: string}
     Work:
       type: object
       additionalProperties: false
@@ -2657,6 +2799,7 @@ components:
         result: {type: string}
         external_id: {type: [string, "null"]}
         completed_on: {type: [string, "null"], format: date}
+        execution_scope: {type: string, enum: [branch, operations]}
     RequestWork:
       type: object
       additionalProperties: false
@@ -3154,3 +3297,54 @@ components:
         title: {type: string}
         scheduled_on: {type: string, format: date}
         status: {type: string}
+    Clarification:
+      type: object
+      additionalProperties: false
+      required:
+        - clarification_id
+        - branch_id
+        - resource_id
+        - period
+        - alert_id
+        - source_queue
+        - reason_code
+        - calculation_id
+        - prompt
+        - status
+        - resolution_note
+        - requested_at
+        - resolved_at
+        - escalated_work_id
+      properties:
+        clarification_id: {type: string, format: uuid}
+        branch_id: {type: string, minLength: 1}
+        resource_id: {type: string, minLength: 1}
+        period: {type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"}
+        alert_id: {type: string}
+        source_queue: {type: string, enum: [clarify_data, check_consumption]}
+        reason_code: {type: string}
+        calculation_id: {type: string}
+        prompt: {type: string}
+        status: {type: string, enum: [open, confirmed_zero, confirmed_context, reading_updated, escalated]}
+        resolution_note: {type: string}
+        requested_at: {type: string, format: date-time}
+        resolved_at: {type: [string, "null"], format: date-time}
+        escalated_work_id: {type: [string, "null"], format: uuid}
+    ClarifyInput:
+      type: object
+      additionalProperties: false
+      required: [resource_id, period]
+      properties:
+        resource_id: {type: string, minLength: 1}
+        period: {type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"}
+        prompt: {type: string, maxLength: 500}
+    ResolveClarification:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        resource_id: {type: string}
+        period: {type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"}
+        action: {type: string, enum: [confirm_zero, confirm_context, reading_updated, escalate]}
+        note: {type: string, maxLength: 1000}
+        work_type: {type: string}
