@@ -518,6 +518,7 @@ onMounted(() => {
     maxZoom: 17,
     preferCanvas: true,
   })
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" title="Библиотека интерактивных карт" target="_blank" rel="noopener noreferrer">Leaflet</a>')
   tileLayer = createTileLayer()
   regionsLayer = L.layerGroup().addTo(map)
   markersLayer = L.layerGroup().addTo(map)
