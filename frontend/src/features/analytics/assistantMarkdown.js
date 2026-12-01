@@ -5,6 +5,10 @@ import MarkdownIt from 'markdown-it'
 const md = new MarkdownIt({ html: false, breaks: true, linkify: false })
 md.disable('image')
 md.validateLink = (url) => /^https?:\/\//i.test(url)
+// Keep wide comparisons scrollable without squeezing words or the whole page.
+md.renderer.rules.table_open = () =>
+  '<div class="answer-table-scroll" role="region" aria-label="Таблица в ответе" tabindex="0"><table>\n'
+md.renderer.rules.table_close = () => '</table></div>\n'
 const linkOpen =
   md.renderer.rules.link_open ||
   ((tokens, i, options, env, self) => self.renderToken(tokens, i, options))

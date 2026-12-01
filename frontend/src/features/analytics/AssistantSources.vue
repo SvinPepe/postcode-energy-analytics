@@ -40,6 +40,18 @@ const kind = (id) =>
 const resourceName = (id) =>
   props.catalog?.resources?.find((r) => r.resource_id === id)?.name || 'Ресурс'
 const networkParts = (s) => s.data.resources || [s]
+function sourceContext(source) {
+  const c = source.context
+  if (!c) return ''
+  let period = c.period
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(period || '')) {
+    period = new Intl.DateTimeFormat('ru-RU', {
+      month: 'long', year: 'numeric', timeZone: 'UTC',
+    }).format(new Date(c.period + '-01T00:00:00Z'))
+  }
+  return [period, c.resource_id && resourceName(c.resource_id), c.branch_id && branchName(c.branch_id)]
+    .filter(Boolean).join(' — ')
+}
 function value(key, val) {
   return key === 'work_type'
     ? kind(val)
@@ -83,11 +95,10 @@ const actions = () =>
   <div class="assistant-sources">
     <template v-for="(s, i) in sources" :key="s.key || s.id + i">
       <details v-if="!s.id.startsWith('prepare_')">
-        <summary>{{ s.title }}</summary>
-        <p v-if="s.context" class="source-context">
-          {{ branchName(s.context.branch_id) }},
-          {{ resourceName(s.context.resource_id) }}, {{ s.context.period }}
-        </p>
+        <summary>
+          {{ s.title }}
+          <span v-if="sourceContext(s)" class="source-context">{{ sourceContext(s) }}</span>
+        </summary>
         <template v-if="s.id === 'calculation'">
           <p v-if="s.data.status === 'unavailable'">{{ s.data.reason }}</p>
           <template v-else
@@ -307,6 +318,8 @@ const actions = () =>
   padding: 2px 0;
 }
 .source-context {
+  display: block;
+  margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
 }
