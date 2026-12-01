@@ -17,6 +17,17 @@ import (
 )
 
 func (s Server) analyticsRoutes(mux *http.ServeMux, root string) {
+	if s.Efficiency != nil {
+		mux.HandleFunc("GET "+root+"/branches/{branch}/efficiency", s.protect(registry.Read, func(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
+			return s.Efficiency.Efficiency(ctx, actor.BranchIDs, queryKey(r))
+		}))
+		mux.HandleFunc("GET "+root+"/analytics/electricity-deviations", s.protect(registry.Read, func(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
+			return s.Efficiency.ElectricityDeviations(ctx, actor.BranchIDs, r.URL.Query().Get("period"))
+		}))
+		mux.HandleFunc("GET "+root+"/analytics/resource-rating", s.protect(registry.Read, func(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {
+			return s.Efficiency.ResourceRating(ctx, actor.BranchIDs, r.URL.Query().Get("period"))
+		}))
+	}
 	if s.Network != nil {
 		mux.HandleFunc("GET "+root+"/analytics/network/tiles/{z}/{x}/{y}", s.networkTile)
 		mux.HandleFunc("GET "+root+"/analytics/network", s.protect(registry.Read, func(ctx context.Context, actor registry.Actor, r *http.Request) (any, error) {

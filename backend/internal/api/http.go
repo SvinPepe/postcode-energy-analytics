@@ -39,6 +39,7 @@ type Server struct {
 	Tariffs       metering.TariffAdmin
 	Insights      analytics.Reader
 	Overview      analytics.OverviewReader
+	Efficiency    analytics.EfficiencyReader
 	Network       analytics.NetworkReader
 	NetworkTiles  *NetworkTiles
 	Assistant     analytics.Assistant
