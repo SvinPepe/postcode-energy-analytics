@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { call, tokens } from './smoke-client.mjs'
+import { base, call, tokens } from './smoke-client.mjs'
 import { example } from './validation.mjs'
 
 // This workflow changes shared fixtures. Use a disposable database.
@@ -9,6 +9,8 @@ const admin = { as: 'admin' }
 const afterRestart = process.argv.includes('--after-restart')
 const fixture = await example('admin')
 const { branch_id: branch, ...branchInput } = fixture.branch
+const onboardingCategory = 'Проверка нового объекта'
+const onboardingPeriod = '2026-10'
 const archivePassword = process.env.ARCHIVE_DEMO_PASSWORD
 assert.ok(archivePassword, 'Задайте ARCHIVE_DEMO_PASSWORD при первом запуске проверочной БД.')
 
@@ -43,6 +45,44 @@ async function verifyRevocations() {
   }
 }
 
+async function verifyMeterSetup(as) {
+  const options = await call('branchMeteringResources', { as, branch })
+  assert.deepEqual(new Set(options.map((item) => item.resource_id)), new Set(fixture.meters.map((item) => item.resource_id)))
+  for (const meter of fixture.meters) {
+    const query = { resource_id: meter.resource_id, period: onboardingPeriod }
+    const calc = await call('calculation', { as, branch, query })
+    assert.equal(calc.unit, meter.unit)
+    assert.equal(calc.quantity, '10')
+    assert.equal(calc.cost_rub, '25.00')
+    assert.equal(calc.meters[0].meter_id, meter.meter_id)
+  }
+}
+
+async function enterOnboardingReadings() {
+  const employee = { as: 'employee', branch }
+  const csv = ['branch_id,meter_id,reading_date,reading_value,unit']
+  for (const meter of fixture.meters) {
+    await call('recordReading', {
+      ...employee, body: { meter_id: meter.meter_id, reading_date: '2026-09-30', value: '100' },
+    })
+    csv.push(`${branch},${meter.meter_id},2026-10-31,110,${meter.unit}`)
+  }
+  const report = await call('importReadingsReport', { ...employee, body: csv.join('\n') + '\n' })
+  assert.equal(report.inserted, fixture.meters.length)
+  assert.equal(report.rejected, 0)
+  await verifyMeterSetup('employee')
+
+  const exportURL = `${base}/branches/${branch}/metering/export?resource_id=water&period=${onboardingPeriod}&kind=calculation&format=`
+  const headers = { Authorization: 'Bearer ' + tokens.employee }
+  const csvFile = await fetch(exportURL + 'csv', { headers })
+  assert.equal(csvFile.status, 200)
+  assert.ok((await csvFile.text()).includes(`${branch};water;${onboardingPeriod};;м³;10;25,00;`))
+  const xlsxFile = await fetch(exportURL + 'xlsx', { headers })
+  assert.equal(xlsxFile.status, 200)
+  assert.equal(xlsxFile.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  assert.equal(new Uint8Array(await xlsxFile.arrayBuffer()).slice(0, 4).join(','), '80,75,3,4')
+}
+
 async function verifySavedRecords() {
   const catalog = await call('catalog', admin)
   for (const [kind, entry] of Object.entries(fixture.catalog)) {
@@ -64,6 +104,7 @@ async function verifySavedRecords() {
     ...fixture.tariff, unit: 'м³',
   })
   await verifyOct('1708.00')
+  await verifyMeterSetup('admin')
 }
 
 async function runWorkflow() {
@@ -80,6 +121,7 @@ async function runWorkflow() {
     ['adminBranch', { branch: archiveBranch }],
     ['adminCreateBranch', {}],
     ['adminUpdateBranch', { branch: archiveBranch }],
+    ['adminRegisterMeter', { branch: archiveBranch }],
     ['adminCreateCatalogEntry', { kind: 'resources' }],
     ['adminUpdateCatalogEntry', { kind: 'resources', id: 'water' }],
     ['adminTariffs', {}],
@@ -114,6 +156,7 @@ async function runWorkflow() {
     ...branchInput,
     employee_user_id: user,
     manager_user_id: userByLogin('head').user_id,
+    consumer_category: onboardingCategory,
   }
   await call('adminCreateBranch', { ...admin, body: { ...body, branch_id: branch }, status: 201 })
   await call('adminCreateBranch', { ...admin, body: { ...body, branch_id: branch }, status: 409 })
@@ -122,6 +165,34 @@ async function runWorkflow() {
   await call('adminUpdateBranch', {
     ...admin, branch, status: 409,
     body: { ...body, name: 'Несохранённое имя', equipment: [archived.equipment[0]] },
+  })
+
+  assert.deepEqual(await call('branchMeteringResources', { ...admin, branch }), [])
+  const setup = { ...admin, branch }
+  await call('adminRegisterMeter', { ...setup, status: 400, body: { meter_id: 'issue3-test-unknown', resource_id: 'UNKNOWN' } })
+  await call('adminRegisterMeter', { ...setup, status: 404, branch: 'missing-ops', body: { meter_id: 'issue3-test-unknown', resource_id: 'water' } })
+  for (const { unit, ...meter } of fixture.meters) {
+    const saved = await call('adminRegisterMeter', { ...setup, status: 201, body: meter })
+    assert.deepEqual(saved, { ...meter, unit })
+    await call('adminCreateTariff', {
+      ...admin,
+      status: 201,
+      body: {
+        ...fixture.tariff,
+        tariff_id: meter.meter_id,
+        consumer_category: onboardingCategory,
+        resource_id: meter.resource_id,
+        valid_from: '2026-10-01',
+        valid_until: '2026-11-01',
+        rate_rub_per_unit: '2.5',
+      },
+    })
+  }
+  await call('adminRegisterMeter', {
+    ...setup, status: 409, body: { meter_id: 'issue3-test-second-water', resource_id: 'water' },
+  })
+  await call('adminRegisterMeter', {
+    ...setup, status: 409, body: { meter_id: fixture.meters[0].meter_id, resource_id: id },
   })
   assert.equal((await call('adminBranch', { ...admin, branch })).name, body.name)
   await call('adminUpdateBranch', {
@@ -168,6 +239,7 @@ async function runWorkflow() {
     assert.deepEqual((await call('branches', { as })).map((item) => item.branch_id), [branch])
     await call('branch', { as, branch })
     await call('branch', { as, branch: original, status: 403 })
+    if (as === 'employee') await enterOnboardingReadings()
     await call('adminSetBranchAccess', { ...target, body: { branch_ids: [] } })
   }
 }
@@ -176,5 +248,5 @@ if (!afterRestart) await runWorkflow()
 await verifyRevocations()
 await verifySavedRecords()
 console.log(afterRestart
-  ? 'После перезапуска права остаются отозванными, карточка, справочники и тарифы сохранены.'
-  : 'Административные маршруты, карточки, права, справочники и пересчёт проверены.')
+  ? 'После перезапуска сохранены карточка, справочники, тарифы, приборы и расчёты. Права остаются отозванными.'
+  : 'Администрирование и путь нового объекта от четырёх приборов до расчёта и выгрузки проверены.')

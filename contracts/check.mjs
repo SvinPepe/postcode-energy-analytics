@@ -64,6 +64,10 @@ request('adminCreateBranch', admin.branch)
 request('adminUpdateBranch', branchInput)
 response('adminBranch', { branch_id, ...branchInput })
 response('adminCreateBranch', admin.branch, 201)
+for (const { unit, ...meter } of admin.meters) {
+  request('adminRegisterMeter', meter)
+  response('adminRegisterMeter', { ...meter, unit }, 201)
+}
 request('adminSetBranchAccess', { branch_ids: [] })
 response('adminSetBranchAccess', { ...admin.user, branch_ids: [] })
 response('adminUsers', [admin.user])

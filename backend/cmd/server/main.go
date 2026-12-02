@@ -143,7 +143,7 @@ func run() error {
 	}()
 	server := api.Server{
 		Fields: reg,
-		Auth:   tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage,
+		Auth:   tokenAuth{key: app.Key()}, Registry: reg, Admin: reg, Usage: usage, Tariffs: usage, Meters: usage,
 		Insights: insights, Overview: overview, Works: works, Demo: demo{db: pool, seed: seed},
 		Efficiency:    analytics.EfficiencyService{DB: pool, ZeroConfirmed: works.ConfirmedZero, RatingPrices: demoRatingPrices()},
 		Network:       analytics.NetworkService{DB: pool},
