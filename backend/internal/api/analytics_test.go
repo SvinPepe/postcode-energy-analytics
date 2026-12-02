@@ -150,6 +150,24 @@ type reportOverviewStub struct {
 	result analytics.Overview
 }
 
+type reportEfficiencyStub struct {
+	scope  []string
+	period string
+}
+
+func (*reportEfficiencyStub) Efficiency(context.Context, []string, metering.Key) (analytics.Efficiency, error) {
+	return analytics.Efficiency{}, nil
+}
+func (*reportEfficiencyStub) ResourceRating(context.Context, []string, string) (analytics.ResourceRatingReport, error) {
+	return analytics.ResourceRatingReport{}, nil
+}
+func (s *reportEfficiencyStub) ElectricityDeviations(_ context.Context, scope []string, period string) (map[string]analytics.ElectricityDeviation, error) {
+	s.scope = append([]string{}, scope...)
+	s.period = period
+	quantity, index := "100", "102.56"
+	return map[string]analytics.ElectricityDeviation{"branch-b": {Status: "assessed", ActualKWh: &quantity, Index: &index}}, nil
+}
+
 func (s reportOverviewStub) Overview(_ context.Context, scope []string, query analytics.OverviewQuery) (analytics.Overview, error) {
 	if query.Period == "" {
 		return analytics.Overview{}, metering.ErrInvalid
@@ -174,13 +192,17 @@ func (s reportOverviewStub) Overview(_ context.Context, scope []string, query an
 func TestReport261Endpoint(t *testing.T) {
 	qty := "28"
 	cost := "1693.44"
+	elQty, legacy := "100", "702.23"
+	efficiency := &reportEfficiencyStub{}
 	overview := analytics.Overview{
 		Resources: []registry.Resource{{ID: "water", Name: "Питьевая вода", Unit: "m3", UnitLabel: "м³"}},
 		Rows: []analytics.OverviewRow{
 			{
-				Branch: registry.Branch{ID: "branch-b", Name: "ОПС Б", Region: "77", Area: "120"},
+				Branch:          registry.Branch{ID: "branch-b", Name: "ОПС Б", Region: "77", Area: "120"},
+				EfficiencyIndex: &legacy,
 				Metrics: []analytics.ResourceMetric{
 					{ResourceID: "water", Unit: "m3", Quantity: &qty, Cost: &cost, CostStatus: "complete", Status: "check_consumption"},
+					{ResourceID: "EL", Unit: "kWh", Quantity: &elQty, CostStatus: "missing_tariff"},
 				},
 			},
 			{
@@ -193,7 +215,8 @@ func TestReport261Endpoint(t *testing.T) {
 		Registry: &fakeRegistry{actors: map[string]registry.Actor{
 			"manager": {UserID: "manager", Role: "regional_manager", BranchIDs: []string{"branch-b"}},
 		}},
-		Overview: reportOverviewStub{result: overview},
+		Overview:   reportOverviewStub{result: overview},
+		Efficiency: efficiency,
 	}
 	mux := http.NewServeMux()
 	server.Routes(mux)
@@ -227,5 +250,11 @@ func TestReport261Endpoint(t *testing.T) {
 	body := gotCSV.Body.String()
 	if !strings.Contains(body, "ОПС Б") || strings.Contains(body, "ОПС Чужое") {
 		t.Fatalf("unexpected scoped csv body: %s", body)
+	}
+	if !strings.Contains(body, "102,56") || strings.Contains(body, "702,23") {
+		t.Fatal("export used legacy index")
+	}
+	if !reflect.DeepEqual(efficiency.scope, []string{"branch-b"}) || efficiency.period != "2026-10" {
+		t.Fatalf("efficiency scope/period: %+v", efficiency)
 	}
 }

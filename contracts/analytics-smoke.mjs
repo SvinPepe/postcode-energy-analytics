@@ -79,9 +79,17 @@ if (afterAdmin) {
   const admin = await overview('admin')
   assert.equal(admin.rows.length, 281)
   assert.deepEqual(admin.weather.map((item) => item.region_id).sort(), [
+    '16',
     '23',
     '24',
+    '25',
     '47',
+    '52',
+    '54',
+    '59',
+    '61',
+    '63',
+    '66',
     '77',
   ])
   assert.equal(

@@ -13,24 +13,25 @@ import (
 // Report261Work represents an operations work order or planned maintenance task
 // included in the 261-FZ measures sheet.
 type Report261Work struct {
-	ID             string
-	BranchID       string
-	Title          string
-	WorkType       string
-	Status         string
-	DueDate        string
-	CompletedOn    string
-	Result         string
-	ResourceID     string
-	Period         string
-	Priority       string
-	EffectRub      string
-	Recommendation string
+	ID               string
+	BranchID         string
+	Title            string
+	WorkType         string
+	Status           string
+	DueDate          string
+	CompletedOn      string
+	Result           string
+	ResourceID       string
+	Period           string
+	Priority         string
+	EffectRub        string
+	EffectAssumption string
+	Recommendation   string
 }
 
 // ExportReport261 builds a 261-FZ compliance report (consumption, specific metrics,
 // metering coverage per Art. 13, and measures per Art. 25) as XLSX or CSV.
-func ExportReport261(overview Overview, works []Report261Work, workTypes map[string]string, section, format string) ([]byte, string, error) {
+func ExportReport261(overview Overview, electricity map[string]ElectricityDeviation, works []Report261Work, workTypes map[string]string, section, format string) ([]byte, string, error) {
 	if section == "" {
 		section = "all"
 	}
@@ -63,8 +64,8 @@ func ExportReport261(overview Overview, works []Report261Work, workTypes map[str
 		resourceNames[res.ID] = res.Name
 	}
 
-	summarySheet := build261SummarySheet(overview, filteredWorks)
-	consumptionSheet := build261ConsumptionSheet(overview, resourceNames)
+	summarySheet := build261SummarySheet(overview, electricity, filteredWorks)
+	consumptionSheet := build261ConsumptionSheet(overview, electricity, resourceNames)
 	worksSheet := build261WorksSheet(filteredWorks, branchMap, resourceNames, workTypes)
 
 	if format == "csv" {
@@ -96,7 +97,7 @@ func ExportReport261(overview Overview, works []Report261Work, workTypes map[str
 	return data, metering.ExcelMediaType, err
 }
 
-func build261SummarySheet(overview Overview, works []Report261Work) metering.ExportSheet {
+func build261SummarySheet(overview Overview, electricity map[string]ElectricityDeviation, works []Report261Work) metering.ExportSheet {
 	regionLabel := "Все доступные регионы"
 	if overview.RegionID != "" {
 		regionLabel = "Регион " + overview.RegionID
@@ -110,11 +111,12 @@ func build261SummarySheet(overview Overview, works []Report261Work) metering.Exp
 
 	assessedEL, anomalyEL := 0, 0
 	for _, row := range overview.Rows {
-		if row.EfficiencyIndex == nil {
+		assessment := report261Electricity(row, electricity)
+		if assessment.Index == nil {
 			continue
 		}
 		assessedEL++
-		if idxVal, err := decimal.NewFromString(*row.EfficiencyIndex); err == nil && idxVal.GreaterThan(decimal.NewFromInt(120)) {
+		if idxVal, err := decimal.NewFromString(*assessment.Index); err == nil && idxVal.GreaterThan(decimal.NewFromInt(120)) {
 			anomalyEL++
 		}
 	}
@@ -145,8 +147,10 @@ func build261SummarySheet(overview Overview, works []Report261Work) metering.Exp
 		metering.ExportText("Отчётный период", overview.Period),
 		metering.ExportText("Регион выборки", regionLabel),
 		metering.ExportText("Объектов в выборке", branchCount),
-		metering.ExportText("Оценено по индексу ЭЭ (EL)", assessedStr),
-		{metering.ExportText("Суммарный потенциал устранимого перерасхода, руб./мес.")[0], metering.ExportNumber(overview.Summary.Priority)},
+		metering.ExportText("Оценено по расходу относительно своей истории (EL)", assessedStr),
+		metering.ExportText("Методика EL", "Факт к ожидаемому расходу по своей истории с учётом погоды и режима работы. Это не норматив энергоэффективности."),
+		{metering.ExportText("Суммарный денежный приоритет проверок, руб.")[0], metering.ExportNumber(overview.Summary.Priority)},
+		metering.ExportText("Ограничение денежной оценки", "Приоритет проверки не подтверждает причину перерасхода или достижимую экономию."),
 		metering.ExportText("Объектов с полной денежной оценкой", rankedStr),
 		metering.ExportText("Мероприятия и заявки (ст. 25)", worksStr),
 		{},
@@ -220,7 +224,7 @@ func build261SummarySheet(overview Overview, works []Report261Work) metering.Exp
 	return metering.ExportSheet{Name: "Сводка 261-ФЗ", Rows: rows}
 }
 
-func build261ConsumptionSheet(overview Overview, resourceNames map[string]string) metering.ExportSheet {
+func build261ConsumptionSheet(overview Overview, electricity map[string]ElectricityDeviation, resourceNames map[string]string) metering.ExportSheet {
 	rows := [][]metering.ExportCell{
 		metering.ExportText(
 			"Отчётный период",
@@ -231,7 +235,8 @@ func build261ConsumptionSheet(overview Overview, resourceNames map[string]string
 			"Адрес",
 			"Площадь, м²",
 			"Посетители",
-			"Индекс ЭЭ (EL)",
+			"Индекс расхода к своей истории (EL)",
+			"Статус оценки EL",
 			"Ресурс",
 			"Единица",
 			"Расход",
@@ -239,12 +244,13 @@ func build261ConsumptionSheet(overview Overview, resourceNames map[string]string
 			"Расход на посетителя",
 			"Стоимость, руб.",
 			"Статус стоимости",
-			"Потенциал экономии, руб.",
+			"Денежный приоритет проверки, руб.",
 			"Статус учёта и контроля (ст. 13)",
 		),
 	}
 
 	for _, row := range overview.Rows {
+		assessment := report261Electricity(row, electricity)
 		regionName := row.RegionName
 		if regionName == "" && row.Region != "" {
 			regionName = "Регион " + row.Region
@@ -280,8 +286,9 @@ func build261ConsumptionSheet(overview Overview, resourceNames map[string]string
 			line = append(line,
 				metering.ExportNumber(areaPtr),
 				metering.ExportNumber(visitorsPtr),
-				metering.ExportNumber(row.EfficiencyIndex),
+				metering.ExportNumber(assessment.Index),
 			)
+			line = append(line, metering.ExportText(report261EfficiencyStatus(assessment.Status))...)
 			line = append(line, metering.ExportText(resName, displayUnit("", m.Unit))...)
 			line = append(line,
 				metering.ExportNumber(m.Quantity),
@@ -313,7 +320,8 @@ func build261WorksSheet(works []Report261Work, branches map[string]registry.Bran
 			"Период основания",
 			"Срок",
 			"Дата выполнения",
-			"Оценка эффекта, руб./мес.",
+			"Условная оценка эффекта, руб./мес.",
+			"Допущение оценки эффекта",
 			"Итог / основание",
 		),
 	}
@@ -331,9 +339,6 @@ func build261WorksSheet(works []Report261Work, branches map[string]registry.Bran
 		var effectPtr *string
 		if w.EffectRub != "" {
 			v := w.EffectRub
-			effectPtr = &v
-		} else if w.Priority != "" {
-			v := w.Priority
 			effectPtr = &v
 		}
 		summary := strings.TrimSpace(w.Result)
@@ -355,11 +360,66 @@ func build261WorksSheet(works []Report261Work, branches map[string]registry.Bran
 			w.CompletedOn,
 		)
 		line = append(line, metering.ExportNumber(effectPtr))
+		line = append(line, metering.ExportText(w.EffectAssumption)...)
 		line = append(line, metering.ExportText(summary)...)
 		rows = append(rows, line)
 	}
 
 	return metering.ExportSheet{Name: "Мероприятия (ст. 25)", Rows: rows}
+}
+
+// Never substitute the legacy area/season index for the current assessment.
+// Concurrent updates must not attach an index for another measured volume.
+func report261Electricity(row OverviewRow, assessments map[string]ElectricityDeviation) ElectricityDeviation {
+	entry, ok := assessments[row.ID]
+	if !ok {
+		return ElectricityDeviation{Status: "unavailable"}
+	}
+	for _, metric := range row.Metrics {
+		if metric.ResourceID != "EL" {
+			continue
+		}
+		if entry.Status == "assessed" || (entry.ActualKWh != nil && metric.Quantity != nil) {
+			if entry.ActualKWh == nil || metric.Quantity == nil {
+				return ElectricityDeviation{Status: "refresh_required"}
+			}
+			actual, aerr := decimal.NewFromString(*entry.ActualKWh)
+			quantity, qerr := decimal.NewFromString(*metric.Quantity)
+			if aerr != nil || qerr != nil || !actual.Equal(quantity) {
+				return ElectricityDeviation{Status: "refresh_required"}
+			}
+		}
+		if entry.Status != "assessed" {
+			entry.Index = nil
+		}
+		return entry
+	}
+	return ElectricityDeviation{Status: "missing_usage"}
+}
+
+func report261EfficiencyStatus(status string) string {
+	switch status {
+	case "assessed":
+		return "Оценено по своей истории"
+	case "unconfirmed_zero":
+		return "Нулевой расход требует сверки"
+	case "confirmed_zero":
+		return "Нулевой расход подтверждён"
+	case "insufficient_baseline":
+		return "Недостаточно базовой истории"
+	case "incomplete_current_data":
+		return "Неполные текущие данные"
+	case "unstable_baseline":
+		return "Неустойчивая базовая история"
+	case "extrapolated":
+		return "Условия вне диапазона базовой истории"
+	case "missing_usage":
+		return "Нет полных показаний"
+	case "refresh_required":
+		return "Данные изменились, повторите выгрузку"
+	default:
+		return "Оценка недоступна"
+	}
 }
 
 func optionalDecimalCell(ok bool, text string) metering.ExportCell {

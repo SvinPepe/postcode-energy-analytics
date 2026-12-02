@@ -87,6 +87,18 @@ func (s Server) exportReport261(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	var electricity map[string]analytics.ElectricityDeviation
+	if s.Efficiency != nil && len(overview.Rows) > 0 {
+		ids := make([]string, 0, len(overview.Rows))
+		for _, row := range overview.Rows {
+			ids = append(ids, row.ID)
+		}
+		electricity, err = s.Efficiency.ElectricityDeviations(ctx, ids, period)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+	}
 	var reportWorks []analytics.Report261Work
 	if s.Works != nil {
 		works, err := s.Works.ListBranches(ctx, actor.BranchIDs)
@@ -120,6 +132,7 @@ func (s Server) exportReport261(w http.ResponseWriter, r *http.Request) {
 			}
 			if work.Basis.Effect != nil {
 				item.EffectRub = work.Basis.Effect.Amount
+				item.EffectAssumption = work.Basis.Effect.Assumption
 			}
 			reportWorks = append(reportWorks, item)
 		}
@@ -132,7 +145,7 @@ func (s Server) exportReport261(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	data, media, err := analytics.ExportReport261(overview, reportWorks, workTypes, section, format)
+	data, media, err := analytics.ExportReport261(overview, electricity, reportWorks, workTypes, section, format)
 	if err != nil {
 		failure(w, err)
 		return
