@@ -37,6 +37,7 @@ type Server struct {
 	Fields        registry.FieldRepository
 	Usage         metering.Service
 	Tariffs       metering.TariffAdmin
+	Meters        metering.MeterAdmin
 	Insights      analytics.Reader
 	Overview      analytics.OverviewReader
 	Efficiency    analytics.EfficiencyReader

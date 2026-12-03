@@ -28,6 +28,12 @@
     "active": true,
     "access_editable": true
   },
+  "meters": [
+    {"meter_id": "issue3-test-meter-el", "resource_id": "EL", "unit": "kWh"},
+    {"meter_id": "issue3-test-meter-heat", "resource_id": "HEAT", "unit": "Gcal"},
+    {"meter_id": "issue3-test-meter-water", "resource_id": "water", "unit": "м³"},
+    {"meter_id": "issue3-test-meter-gas", "resource_id": "GAS", "unit": "м³"}
+  ],
   "catalog": {
     "branch_types": {"id": "issue3-type", "name": "Тестовый тип ОПС"},
     "equipment_types": {"id": "issue3-equipment", "name": "Тестовый тип оборудования"},

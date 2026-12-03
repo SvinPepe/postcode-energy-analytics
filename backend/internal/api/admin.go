@@ -39,6 +39,13 @@ func (s Server) adminRoutes(mux *http.ServeMux, root string) {
 		}
 		return s.Admin.SaveBranch(ctx, r.PathValue("branch"), input, false)
 	}))
+	mux.HandleFunc("POST "+root+"/branches/{branch}/meters", s.protectStatus(admin, http.StatusCreated, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
+		var input metering.MeterInput
+		if err := decode(r, &input); err != nil {
+			return nil, err
+		}
+		return s.Meters.RegisterMeter(ctx, r.PathValue("branch"), input)
+	}))
 	mux.HandleFunc("POST "+root+"/catalog/{kind}", s.protectStatus(admin, http.StatusCreated, func(ctx context.Context, _ registry.Actor, r *http.Request) (any, error) {
 		var input struct {
 			ID string `json:"id"`

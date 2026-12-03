@@ -588,6 +588,29 @@ paths:
         "404": { $ref: "#/components/responses/Error404" }
         "409": { $ref: "#/components/responses/AdminConflict" }
         "413": { $ref: "#/components/responses/Error413" }
+  /admin/branches/{branch}/meters:
+    post:
+      operationId: adminRegisterMeter
+      summary: Добавить первый прибор учёта ресурса для отделения
+      parameters:
+        - $ref: "#/components/parameters/AdminBranchPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminMeterInput" }
+      responses:
+        "201":
+          description: Прибор зарегистрирован с единицей из справочника ресурсов
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegisteredMeter" }
+        "400": { $ref: "#/components/responses/Error400" }
+        "401": { $ref: "#/components/responses/Error401" }
+        "403": { $ref: "#/components/responses/Error403" }
+        "404": { $ref: "#/components/responses/Error404" }
+        "409": { $ref: "#/components/responses/AdminConflict" }
+        "413": { $ref: "#/components/responses/Error413" }
   /admin/catalog/{kind}:
     post:
       operationId: adminCreateCatalogEntry
@@ -2097,6 +2120,21 @@ components:
     AdminCode:
       type: string
       pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$'
+    AdminMeterInput:
+      type: object
+      additionalProperties: false
+      required: [meter_id, resource_id]
+      properties:
+        meter_id: { $ref: "#/components/schemas/AdminCode" }
+        resource_id: { $ref: "#/components/schemas/AdminCode" }
+    RegisteredMeter:
+      type: object
+      additionalProperties: false
+      required: [meter_id, resource_id, unit]
+      properties:
+        meter_id: { $ref: "#/components/schemas/AdminCode" }
+        resource_id: { $ref: "#/components/schemas/AdminCode" }
+        unit: { type: string, minLength: 1 }
     AdminBranchInput:
       type: object
       allOf:

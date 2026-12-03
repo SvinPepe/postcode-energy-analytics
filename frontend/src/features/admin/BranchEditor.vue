@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import { api, branchPath } from '../../api'
+import BranchMeters from './BranchMeters.vue'
 
 const props = defineProps(['branches', 'catalog', 'regions', 'users', 'refreshDirectory'])
 const emit = defineEmits(['openBranch'])
@@ -199,5 +200,11 @@ async function save() {
     </form>
     <p v-if="status" class="admin-result" role="status">{{ status }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
+    <BranchMeters
+      v-if="editing && draft && !loading"
+      :key="editing"
+      :branch="editing"
+      :resources="catalog.resources"
+    />
   </div>
 </template>
